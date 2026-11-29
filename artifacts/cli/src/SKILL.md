@@ -65,6 +65,9 @@ down it (selector: body > div > a)`. The pin is the point the person clicked; th
 was under it. The selector is how the page found it; the label and text are how you recognize it.
 The `Page:` line says which page the element is on. Two pages can have the same selector.
 
+A comment or reply that starts with a hyphen goes after `--`, so it is not read as an option:
+`herdr-artifact reply -- c_8f2a1b "- done, and the spacing too"`.
+
 ## Everything
 
 ```sh
