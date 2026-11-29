@@ -14,6 +14,7 @@ const PIN = 24;
 const scratch = mkdtempSync(join(tmpdir(), "herdr-artifact-e2e-"));
 const hcLog = join(scratch, "hc.log");
 const hc = join(scratch, "fake-hc");
+const slow = join(scratch, "slow-agent");
 const env = { ...process.env, HERDR_ARTIFACTS_HOME: join(scratch, "store"), HERDR_ARTIFACT_HC: hc, HC_TERMINAL_ID: TERMINAL };
 let server, devServer, review, fileId, liveId;
 
@@ -29,6 +30,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   writeFileSync(hc, `#!/bin/sh
 if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"}]}'; exit 0; fi
+if [ -f '${slow}' ]; then sleep 4; fi
 printf '%s\\n' "$@" >> '${hcLog}'
 `);
   chmodSync(hc, 0o755);
@@ -244,4 +246,19 @@ test("a new version published from the CLI shows without a reload", async ({ pag
   await expect(frame.locator("#title")).toHaveText("Pricing two");
   await expect(page.locator(".board .strip .meta")).toContainText("v2");
   await expect(page.locator("#foot")).toContainText("v2 was published");
+});
+
+test("a comment on its way to a slow agent says it is being sent, not that it is a note", async ({ page }) => {
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  writeFileSync(slow, "");
+  try {
+    await saveComment(page, "Slow delivery check", `Send to agent ${TERMINAL}`);
+    await expect(page.locator("#foot")).toHaveText(`Sending to agent ${TERMINAL}…`);
+    const thread = page.locator(".thread", { hasText: "Slow delivery check" });
+    await expect(thread).toContainText(`Sending to agent ${TERMINAL}…`);
+    await expect(thread).not.toContainText("note");
+    await expect(page.locator("#foot")).toHaveText(`Sent to agent ${TERMINAL}.`, { timeout: 15000 });
+    await expect(thread).not.toContainText("Sending");
+  } finally { rmSync(slow, { force: true }); }
 });

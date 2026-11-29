@@ -222,21 +222,33 @@ function placeComposer() {
 }
 requestAnimationFrame(placeComposer);
 
+const SHOW_SAVED_AFTER_MS = 400;
+let outgoing = null;
+
+const beingSent = (b, c) => Boolean(outgoing && outgoing.toAgent && outgoing.board === b && outgoing.body === c.body && !c.sent_to_agent);
+
 async function send() {
   const sending = draft, body = (sending?.text || "").trim();
   if (!body) return;
   const b = sending.board;
   draft = null; renderComposer();
+  outgoing = { board: b, body, toAgent: sending.toAgent };
+  say(sending.toAgent ? `Sending to ${agentName(b)}…` : "Saving…");
+  // The comment is saved before it is delivered: show its thread while a slow delivery is still going.
+  const early = setTimeout(() => { if (outgoing) refresh(true); }, SHOW_SAVED_AFTER_MS);
   try {
     const made = await api(url(b, "/comments"), { body, version: b.version, anchor: { ...sending.anchor, page: b.page }, to_agent: sending.toAgent });
     selected = { board: b, id: made.comment.id };
     notice = made.delivered === false ? `Saved, but not delivered: ${made.delivery_error}` : sending.toAgent ? `Sent to ${agentName(b)}.` : "Note saved.";
     failed = made.delivered === false;
   } catch (e) { notice = `Not saved: ${e.message}`; failed = true; draft = sending; }
+  clearTimeout(early);
+  outgoing = null;
   await refresh(true);
 }
 
 async function act(b, path, body) {
+  if (body.action === "reply") say("Sending the reply…");
   try {
     const out = await api(path, body);
     failed = out.delivered === false;
@@ -290,9 +302,10 @@ function thread(b, c, n) {
       h("span", { class: `pin${c.open ? "" : " done"}` }, c.open ? String(n) : "✓"),
       a && a.kind === "element" ? h("span", { class: "chip mono" }, a.label || "element") : null,
       pageOf(b, c) !== b.page ? h("span", { class: "chip mono page", title: "Selecting it opens that page" }, pageOf(b, c)) : null,
-      h("span", { class: "meta" }, `${who(b, c.author)}${c.sent_to_agent ? "" : " · note"}${c.open ? "" : c.resolved_in ? ` · resolved in v${c.resolved_in}` : " · resolved"}`),
+      h("span", { class: "meta" }, `${who(b, c.author)}${c.sent_to_agent || beingSent(b, c) ? "" : " · note"}${c.open ? "" : c.resolved_in ? ` · resolved in v${c.resolved_in}` : " · resolved"}`),
       h("span", { class: "time" }, ago(c.at))),
     h("div", { class: sel ? "" : "clip" }, c.body),
+    beingSent(b, c) ? h("div", { class: "note" }, h("span", { class: "spin" }), `Sending to ${agentName(b)}…`) : null,
     working ? h("div", { class: "note" }, h("span", { class: "spin" }), `Sent to ${agentName(b)} · working`) : null,
     sel && b.gone.has(c.id) ? h("div", { class: "note gone" }, "The element it was pinned on is not on the page now: outdated, or fixed.") : null,
     sel ? c.replies.map((r) => h("div", { class: `replyline${isPerson(r.author) ? " me" : ""}` }, h("i", {}), h("div", {}, h("b", {}, `${who(b, r.author)} `), r.body)))
