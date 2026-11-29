@@ -1,14 +1,16 @@
 # Revive
 
-Brings back the coding agent a Herdr terminal lost to a reboot or a herdr-core restart, in the same pane, with the same session and flags, and forks a live session beside it. Works with Claude Code, Codex, pi, oh-my-pi, Factory Droid, the Cursor CLI, GitHub Copilot CLI and, in this copy, **OpenCode**.
+Brings back the coding agent a Herdr terminal lost to a reboot or a herdr-core restart, in the same pane, with the same session and flags, and forks a live session beside it. Works with Claude Code, Codex, pi, oh-my-pi, Factory Droid, the Cursor CLI, GitHub Copilot CLI, the Antigravity CLI (`agy`), Muse and, in this copy, **OpenCode**.
 
 ![Revive](preview.png)
 
 ## Upstream
 
-This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum, MIT ([license](../licenses/dmazlum-herdr-revive-MIT.txt)), at upstream commit `d61441d` (0.11.0 plus one later fix). This copy adds:
+This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum, MIT ([license](../licenses/dmazlum-herdr-revive-MIT.txt)), at upstream commit `beea20c` (v0.14.0, which adds the Antigravity CLI `agy` and Muse). This copy adds:
 
 - **OpenCode.** A TUI plugin (`mods/revive/opencode/revive.js`) records the session the TUI shows, and Revive resumes it with `opencode --session <id>`. `revive.mjs install` puts it in `~/.config/opencode/herdr-revive/` and names it in `cli.json` (and `tui.jsonc` for OpenCode 1.x). It has no fork. `--auto` is left out of automatic resumes.
+- **A hooks-off Codex is not adopted once a later session has started in its folder**: it may be its own `/new` or `/clear`, which its command line can't tell apart from the first.
+- **Muse's hook looks for its terminal only among this computer's**: a remote terminal with the same foreground pid is never given its session.
 - **Flag values with control characters are refused**, so a label can't carry escapes into the text a manual Resume pastes.
 - **The update check is off**: an upstream release would replace this copy, OpenCode and all.
 

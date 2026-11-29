@@ -38,7 +38,7 @@ and turns the update check off. Upstream changes are merged by hand.
    `~/.bash_login`, `~/.profile`, on Linux `~/.bashrc`), keeping the original of each as
    `.revive-backup`. Only one bash file keeps the block: an older one in another of them
    (a Linux login file, from an earlier version) is taken out. If they use both zsh and bash, add
-   `--zsh --bash`; `--no-codex`, `--no-pi`, `--no-omp`, `--no-droid`, `--no-cursor`, `--no-copilot` skip
+   `--zsh --bash`; `--no-codex`, `--no-pi`, `--no-omp`, `--no-droid`, `--no-cursor`, `--no-copilot`, `--no-agy`, `--no-muse`, `--no-opencode` skip
    an agent. pi loads its extension the next time it starts or at `/reload`, omp only
    the next time it starts. On Windows the shell file is PowerShell's
    `$PROFILE.CurrentUserCurrentHost`, for `pwsh` if it is installed, else for Windows
@@ -215,7 +215,7 @@ A session is remembered as labels on its herdr-core terminal:
 
 | Label | Value |
 | --- | --- |
-| `revive.agent` | `claude`, `codex`, `pi`, `omp`, `droid`, `cursor` or `copilot` |
+| `revive.agent` | `claude`, `codex`, `pi`, `omp`, `droid`, `cursor`, `copilot`, `agy`, `muse` or `opencode` |
 | `revive.session` | The session id |
 | `revive.cwd` | The folder the session ran in |
 | `revive.flags` | The carried launch flags, as a JSON array |
@@ -233,14 +233,14 @@ Labels are kept by herdr-core across its restarts and go away with the terminal.
 
 Anything that can talk to herdr-core can write them, so what is read back is checked
 again: the flags go through the agent's carry list, as on the way in; `revive.needs` keeps
-only names the agent declares; the folder must pass the check under *Rules*. Records from
+only names the agent declares; the folder must pass the check under *How it behaves*. Records from
 0.4.0 are read the same way: their `revive.env` (names and values) counts only by its
 names, as needs, and a `--session-dir` in their `revive.flags` counts as a need too.
 
 ## Agents
 
 One entry each in `AGENTS` (`lib/core.js`), one hook target in `HOOK_TARGETS`
-(`revive.mjs`; pi and omp: an extension in `EXTENSIONS`; OpenCode: its plugin, `OPENCODE`), and optionally a finder in `lib/sessions.js`: that is all an agent needs.
+(`revive.mjs`; pi and omp: an extension in `EXTENSIONS`; Muse: its plugin, `installMuse`; OpenCode: its plugin, `OPENCODE`), and optionally a finder in `lib/sessions.js`: that is all an agent needs.
 
 | Agent | Known by | Resume | Fork | Hooks installed into | Session id from | Carried flags |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -252,6 +252,7 @@ One entry each in `AGENTS` (`lib/core.js`), one hook target in `HOOK_TARGETS`
 | Cursor | `cursor-agent`, or `agent`/`node`/`index.js` under a `cursor` or `cursor-agent` folder; report `cursor`, `cursor-agent` | `cursor-agent … --resume <id>` | none | `~/.cursor/hooks.json`: `{"version": 1, "hooks": {"sessionStart": [{"command": …}], "sessionEnd": […]}}`, no timeout; command `… hook --agent cursor` | `conversation_id`; folder from `workspace_roots[0]` | `-f`/`--force`, `--yolo`, `--model` (it has no `-m`), `--sandbox`, `--mode`, `--plan` |
 | Copilot CLI | `copilot` as the first word, or the second after `node`/`bun`/`deno` (never `gh copilot`); report `copilot` | `copilot … --resume <id>` | none (`/fork` inside only) | its own file `~/.copilot/hooks/herdr-revive.json` (`$COPILOT_HOME/hooks/`): `{"version": 1, "hooks": {"SessionStart": [{"type": "command", "bash": …, "timeoutSec": 10}], "SessionEnd": […]}}`, deleted whole on uninstall; command `… hook --agent copilot` | `session_id` | `--model`, `--mode`, `--plan`, `--autopilot`, `--reasoning-effort`, `--max-autopilot-continues`, `--agent` (a name only), `--allow-all`/`--yolo`, `--allow-all-tools`, `--allow-all-paths`, `--allow-all-urls`, `--allow-tool`, `--deny-tool`, `--allow-url`, `--deny-url`, `--available-tools`, `--excluded-tools`, `--no-ask-user`, `--experimental`, `--no-experimental`, `--disable-builtin-mcps`, `--disable-mcp-server`, `--no-custom-instructions`, `--disallow-temp-dir`, `--screen-reader`, `--plain-diff`, `--no-mouse` |
 | OpenCode | `opencode` as the first word, or the second after `node`/`bun`/`deno` (npm's `opencode-ai`); report `opencode` | `opencode … --session <id>` | none | a TUI plugin: the folder `herdr-revive/` in OpenCode's config folder (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), holding a `tui.js` that loads `opencode/revive.js`, named in `cli.json` `plugins` (2.x) and, when it is there and plain JSON, `tui.jsonc` `plugin` (1.x); command `… hook --agent opencode` | `session_id` from the plugin | `--auto`, `--standalone` |
+| Muse | `muse`, or the versioned binary it execs (`muse-bin-<version>`), as the first word only; report `muse` | `muse … resume <id>` | none | a plugin bundle written to `mods/revive/muse-plugin/` and installed with `muse plugins install … --scope user`, then `muse plugins approve herdr-revive`; each hook a script of its own (Muse refuses two hooks with one source); command `… hook --agent muse`; loads only when `HC_TERMINAL_ID` is set | `session_id`; terminal found from the process tree (no `HC_TERMINAL_ID` in its hooks) | `--model`, `--reasoning-effort`, `--effort`, `--approval-mode` |
 
 Everything else on the command line is left behind: a first prompt, `--resume` itself,
 a secret (`--api-key`, Cursor's `-H`). A value flag whose value is missing, looks like
@@ -278,6 +279,7 @@ can write, and they come back unattended after a reboot.
   - Droid: `--auto`
   - pi: `-a`/`--approve`
   - OpenCode: `--auto`
+  - Muse: `--approval-mode` other than `untrusted` or `on-request`
 - Value flags that pick something by name take a plain name only, never a path: Codex's
   and omp's `--profile`, Claude Code's `--agent` (an agent definition, `plugin:name`
   allowed), omp's `--skills` (comma-separated names).
@@ -293,7 +295,7 @@ can write, and they come back unattended after a reboot.
   settings, hooks, extensions or sessions from. Their values are never taken from a
   label: a label could name any folder, and a check of that folder proves nothing, since
   whoever writes labels can also put a matching file there. Only their names are
-  recorded (`revive.needs`; see *Config folders* under *Rules*).
+  recorded (`revive.needs`; see *Config folders* under *How it behaves*).
 
 A session started with one of these comes back without it; the person adds it again if
 they want it.
@@ -303,8 +305,11 @@ A running agent nobody recorded is found from its files: Claude Code by
 `~/.factory/sessions/<cwd, every non-alphanumeric a dash>/` written since the agent started;
 Cursor by the newest `<id>/` (folder or its `store.db`) in `~/.cursor/chats/<md5 of the
 cwd>/` written since then; Copilot CLI by the `~/.copilot/session-state/<id>/` that holds
-`inuse.<its pid>.lock`. Codex, pi, omp and OpenCode: not found. `adopt` records a Claude Code one
-from the same file (see *Rules*); the others are only shown.
+`inuse.<its pid>.lock`; Codex, when its first message is on its command line, by the one
+rollout in its folder started within two minutes of it whose first message is that one, and
+none if another in the folder started later (**this copy:** that may be its own `/new` or
+`/clear`). pi, omp, OpenCode and Muse: not found (`muse sessions --json` lists no process ids). `adopt` records a Claude Code one
+from the same file (see *How it behaves*); the others are only shown.
 
 Checked by hand with droid 1.1.0 and cursor-agent 2026.10.22 on macOS: Droid reports
 `droid` to Herdr; its SessionStart hook records the session and its flags; `droid --auto
@@ -336,6 +341,28 @@ Copilot in the foreground may be resuming the session, so it is kept; so is anyt
 doubt. `abort`, `error` and `timeout` keep it. Checked by hand on macOS 26.7: with a
 Copilot session open, a core restart (`hc server restart`) and a real reboot each kept the
 record and resumed the session.
+
+Checked by hand with muse 1.4.24 on macOS, with a throwaway plugin that recorded its hooks'
+input, environment and parent processes: the plugin's `SessionStart` and `SessionEnd` get
+Claude Code's snake_case input (captured in `test/fixtures/muse/`). `SessionStart` fires at a
+session's first answer (`source: "startup"`) and at the first message after `muse resume <id>`
+(`source: "resume"`). `/exit` sends `SessionEnd` with reason `other`; SIGHUP sends none. The
+hooks run as children of the `muse-bin-<version>` process in the terminal's foreground (the
+`muse` launcher execs it), with a reduced environment: no `HC_TERMINAL_ID` and no
+`HC_TERMINAL_SOCKET`, but `MUSE_SESSION_ID`, `MUSE_THREAD_ID` and the plugin's own variables.
+So the hook installed for Muse (`hook --agent muse`, and only that one) finds its terminal: the
+live one whose foreground pid is the nearest of all terminals' up the hook's ancestors (**this
+copy:** this computer's only, never a remote `host/tN`), then checked by the same `hookOwner` walk. The plugin's `when` (`envPresent: HC_TERMINAL_ID`, judged
+in Muse's own environment, and only when Muse loads it) keeps it out of any session outside an
+hc terminal. It doesn't stop a hook that runs while the core is down. With no
+`HC_TERMINAL_SOCKET`, the hook sets it to the default core's socket
+(`${XDG_STATE_HOME:-~/.local/state}/herdr-core/default/default.sock`, the one a bare `hc`
+talks to) before `coreUp`, so it never calls `hc` while that core is down. The settle process
+inherits it. Muse's hooks also get a reduced PATH: the hook scripts name node and `hc` by the
+paths `install` found, and `muse`/`hc` run by the path `whichCli` finds (PATH, then
+`~/.local/bin`). `other` is
+settled as Copilot's `user_exit` is. `muse plugins validate` accepts the bundle install writes.
+Not checked yet: a real reboot with a Muse session open.
 
 ## How it behaves
 

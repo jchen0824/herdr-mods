@@ -6,12 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, realpathSync, symlinkSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync, realpathSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseProcesses, hasTranscript } from "../mods/revive/revive.mjs";
 import { hookOwner, hookPayload, needsHint, command, readRecord } from "../mods/revive/lib/core.js";
-import { POSIX_HARNESS } from "./helpers/platform.js";
+import { POSIX_HARNESS, WINDOWS } from "./helpers/platform.js";
 
 const ENGINE = resolve("mods/revive/revive.mjs");
 const ID = "0c8b28eb-1111-4222-8333-444455556666";
@@ -21,7 +21,7 @@ const ID = "0c8b28eb-1111-4222-8333-444455556666";
  * The foreground is the fake agent (FAKE_FG), or state.json's `fg` once a test
  * puts another process there.
  */
-function setup({ labels = {}, app = null, argv = ["claude", "--model", "opus", "fix it"], bin = "claude" } = {}) {
+function setup({ labels = {}, app = null, argv = ["claude", "--model", "opus", "fix it"], bin = "claude", hookArgs = "" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "revive-hook-"));
   writeFileSync(join(dir, "state.json"), JSON.stringify({ labels, app, argv }));
   const hc = join(dir, "hc");
@@ -29,7 +29,16 @@ function setup({ labels = {}, app = null, argv = ["claude", "--model", "opus", "
 const fs = require("fs"), dir = ${JSON.stringify(dir)};
 const [cmd, t, ...rest] = process.argv.slice(2);
 const state = JSON.parse(fs.readFileSync(dir + "/state.json", "utf8"));
-if (cmd === "get") {
+const extra = state.extra ?? {};
+if (cmd === "ls") {
+  console.log(JSON.stringify({ terminals: [...Object.keys(extra), "t1"].map((address) => ({ address })) }));
+} else if (cmd === "get" && extra[t]) {
+  // agentFg: a terminal whose foreground pid is the fake agent's (another computer's, say).
+  const { agentFg, ...rest } = extra[t];
+  const fg = agentFg ? { foreground: { pid: Number(process.env.FAKE_FG), argv: state.argv, cwd: "/w" } } : {};
+  console.log(JSON.stringify({ address: t, state: "live", labels: {}, ...rest, ...fg }));
+} else if (cmd === "get") {
+  fs.appendFileSync(dir + "/gets.log", t + "\\n");
   const fg = state.fg ?? Number(process.env.FAKE_FG);
   let argv = state.argv;
   if (fg) {
@@ -40,6 +49,7 @@ if (cmd === "get") {
     foreground: { pid: fg, argv, cwd: "/w" } }));
 } else if (cmd === "label") {
   fs.appendFileSync(dir + "/labels.log", JSON.stringify(rest) + "\\n");
+  fs.appendFileSync(dir + "/targets.log", t + "\\n");
 }
 `);
   chmodSync(hc, 0o755);
@@ -49,7 +59,7 @@ if (cmd === "get") {
   const agent = (name) => {
     const path = join(dir, name, bin);
     mkdirSync(join(dir, name));
-    writeFileSync(path, `#!/bin/sh\n[ -z "$FAKE_FG" ] && export FAKE_FG=$$\nif [ -n "$NESTED" ]; then NESTED= sh -c "\\"$NESTED\\"; true"; else node ${JSON.stringify(ENGINE)} hook; fi\n`);
+    writeFileSync(path, `#!/bin/sh\n[ -z "$FAKE_FG" ] && export FAKE_FG=$$\nif [ -n "$NESTED" ]; then NESTED= sh -c "\\"$NESTED\\"; true"; else node ${JSON.stringify(ENGINE)} hook ${hookArgs}; fi\n`);
     chmodSync(path, 0o755);
     return path;
   };
@@ -60,12 +70,14 @@ if (cmd === "get") {
     env: { ...base, HC_TERMINAL_ID: "t1", REVIVE_HC: hc, NESTED: nested ? inner : "", FAKE_FG: "", ...env },
   });
   const calls = () => (existsSync(join(dir, "labels.log")) ? readFileSync(join(dir, "labels.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+  const gets = () => (existsSync(join(dir, "gets.log")) ? readFileSync(join(dir, "gets.log"), "utf8").trim().split("\n") : []);
   const set = (calls) => Object.fromEntries(calls.flat().map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
   const state = (patch) => {
     const file = join(dir, "state.json");
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...patch }));
   };
-  return { run, calls, set, state };
+  const targets = () => (existsSync(join(dir, "targets.log")) ? readFileSync(join(dir, "targets.log"), "utf8").trim().split("\n") : []);
+  return { run, calls, gets, set, state, targets, dir };
 }
 
 const start = { hook_event_name: "SessionStart", session_id: ID, cwd: "/w", source: "startup" };
@@ -782,4 +794,291 @@ test("manual Resume accepts a wrapper's idle child shell, including a stale agen
 
 test("a shell started by hand inside the terminal's own shell doesn't resume", POSIX_HARNESS, () => {
   assert.equal(wrapped({ marked: true }), "");
+});
+
+// ── Muse ────────────────────────────────────────────────────────────────────
+
+// Muse's hooks run without HC_TERMINAL_ID: the one installed for Muse finds
+// its terminal from the process tree.
+const MUSE_ID = "01a1f4d6-1e4d-7322-9f7b-c29ea7491e16";
+const museFixture = (name) => JSON.parse(readFileSync(resolve("test/fixtures/muse", `${name}.json`), "utf8"));
+const muse = { bin: "muse-bin-1.4.24-R9131.1", argv: ["/Users/me/.local/bin/muse-bin-1.4.24-R9131.1", "--model", "m1", "--approval-mode", "never", "--workspace", "/x", "fix it"], hookArgs: "--agent muse" };
+const museRec = { ...remembered, "revive.agent": "muse", "revive.session": MUSE_ID };
+// Muse's hooks get no HC_TERMINAL_SOCKET either: the hook checks the default
+// core's socket, here one that answers (a Unix socket accepts a connection
+// into its backlog while this process waits in execFileSync).
+const museCoreDir = mkdtempSync(join(tmpdir(), "revive-muse-core-"));
+const museCore = join(museCoreDir, "core.sock");
+// Only where the Muse tests run (POSIX_HARNESS): Windows refuses a Unix socket in its temp folder.
+if (!WINDOWS) {
+  const museCoreServer = createServer((c) => c.end());
+  await new Promise((ok) => museCoreServer.listen(museCore, ok));
+  museCoreServer.unref();
+}
+const noTerminalId = (env = {}) => ({ env: { HC_TERMINAL_ID: "", HC_TERMINAL_SOCKET: "", REVIVE_HC_SOCKET: museCore, ...env } });
+
+test("Muse's SessionStart is remembered on the terminal whose foreground runs it, without HC_TERMINAL_ID", POSIX_HARNESS, () => {
+  const { run, calls, set } = setup(muse);
+  run(museFixture("session-start"), noTerminalId());
+  const got = set(calls());
+  assert.equal(calls()[0][0], "revive.agent=muse");
+  assert.equal(got["revive.agent"], "muse");
+  assert.equal(got["revive.session"], MUSE_ID);
+  assert.equal(got["revive.cwd"], "/w");
+  assert.equal(got["revive.flags"], '["--model","m1","--approval-mode","never"]');
+});
+
+test("Muse's resume SessionStart keeps the record and its resumed mark", POSIX_HARNESS, () => {
+  const { run, calls, set } = setup({ ...muse, argv: ["/Users/me/.local/bin/muse-bin-1.4.24-R9131.1", "resume", MUSE_ID], labels: { ...museRec, "revive.resumed": "123" } });
+  run(museFixture("session-start-resume"), noTerminalId());
+  const got = set(calls());
+  assert.equal(got["revive.session"], MUSE_ID);
+  assert.equal(got["revive.resumed"], "123");
+});
+
+test("only the hook installed for Muse looks for its terminal; any other still needs HC_TERMINAL_ID", POSIX_HARNESS, () => {
+  const other = setup({ ...muse, hookArgs: "" });
+  other.run(museFixture("session-start"), noTerminalId());
+  assert.deepEqual(other.calls(), []);
+  const claude = setup({ hookArgs: "--agent claude" });
+  claude.run(start, noTerminalId());
+  assert.deepEqual(claude.calls(), []);
+});
+
+test("Muse's hook never calls hc while the default core is down, which would start one", POSIX_HARNESS, () => {
+  const { run, calls } = setup({ ...muse, labels: museRec });
+  run(museFixture("session-start"), noTerminalId({ REVIVE_HC_SOCKET: join(museCoreDir, "gone.sock") }));
+  run(museFixture("session-end-exit"), noTerminalId({ REVIVE_HC_SOCKET: join(museCoreDir, "gone.sock"), ...settle(process.pid).env }));
+  assert.deepEqual(calls(), []);
+});
+
+test("Muse's hook is recorded on the nearest terminal above it, not one listed first whose shell is further up", POSIX_HARNESS, () => {
+  const { run, calls, set, state, targets } = setup(muse);
+  // t0's shell is this test process, an ancestor of every hook the test runs
+  // (as a terminal is of a core started by hand inside it).
+  state({ extra: { t0: { pid: process.pid, foreground: { pid: process.pid, argv: ["node"] } } } });
+  run(museFixture("session-start"), noTerminalId());
+  assert.equal(set(calls())["revive.session"], MUSE_ID);
+  assert.deepEqual([...new Set(targets())], ["t1"]);
+});
+
+test("Muse's hook skips a remote terminal listed first with the same foreground pid (herdr-mods)", POSIX_HARNESS, () => {
+  // A pid on another computer means nothing here: only this computer's terminals can run the hook.
+  const { run, calls, set, state, targets } = setup(muse);
+  state({ extra: { "box/t1": { pid: 4242, agentFg: true } } });
+  run(museFixture("session-start"), noTerminalId());
+  assert.equal(set(calls())["revive.session"], MUSE_ID);
+  assert.deepEqual([...new Set(targets())], ["t1"]);
+});
+
+test("Muse's hook records nothing when no terminal runs it in its foreground", POSIX_HARNESS, () => {
+  const { run, calls, state } = setup(muse);
+  state({ fg: deadPid() });
+  run(museFixture("session-start"), noTerminalId());
+  assert.deepEqual(calls(), []);
+});
+
+test("Muse's /exit (other) forgets the session once its shell outlives it; a hangup keeps it", POSIX_HARNESS, () => {
+  const exit = setup({ ...muse, labels: museRec });
+  exit.state({ fg: deadPid() });
+  exit.run(museFixture("session-end-exit"), noTerminalId(settle(process.pid).env));
+  assert.deepEqual(exit.calls(), [], "no foreground agent: the hook can't tell whose it is");
+  const kept = setup({ ...muse, labels: museRec });
+  kept.run(museFixture("session-end-exit"), noTerminalId(settle(deadPid()).env));
+  assert.deepEqual(kept.calls(), [], "the shell died with it: a reboot or a core restart");
+  const cleared = setup({ ...muse, labels: museRec });
+  cleared.run(museFixture("session-end-exit"), noTerminalId(settle(process.pid).env));
+  assert.equal(cleared.set(cleared.calls())["revive.session"], "", "the same Muse still there: the person ended this session");
+});
+
+test("Muse's captured hook input reads like Claude Code's", () => {
+  const started = hookPayload(museFixture("session-start"));
+  assert.equal(started.event, "SessionStart");
+  assert.equal(started.session, MUSE_ID);
+  assert.equal(started.cwd, "/w");
+  assert.equal(started.agent, null);
+  const ended = hookPayload(museFixture("session-end-exit"));
+  assert.equal(ended.event, "SessionEnd");
+  assert.equal(ended.reason, "other");
+});
+
+test("a Muse that a tool call runs below the foreground Muse doesn't own the terminal", () => {
+  const bin = "/Users/me/.local/bin/muse-bin-1.4.24-R9131.1";
+  const table = new Map([
+    [10, { ppid: 9, argv: ["node", "/x/revive.mjs", "hook", "--agent", "muse"] }],
+    [9, { ppid: 8, argv: [bin, "exec", "x"] }],
+    [8, { ppid: 7, argv: ["sh", "-c", "muse exec x"] }],
+    [7, { ppid: 6, argv: [bin, "fix it"] }],
+    [6, { ppid: 1, argv: ["-zsh"] }],
+  ]);
+  assert.equal(hookOwner(table, 9, 7).owned, false);
+  assert.deepEqual(hookOwner(table, 7, 7), { owned: true, agent: 7 });
+});
+
+// ── Antigravity CLI (agy) ───────────────────────────────────────────────────
+
+test("agy hook prints {} on stdout even outside a Herdr terminal", () => {
+  const out = execFileSync(process.execPath, [ENGINE, "hook", "--agent", "agy"], {
+    input: JSON.stringify({ hookEventName: "SessionStart", conversationId: ID }),
+    encoding: "utf8",
+    env: { ...base, HC_TERMINAL_ID: "" },
+  });
+  assert.equal(out, "{}\n");
+});
+
+const agyStart = {
+  hookEventName: "SessionStart",
+  conversationId: ID,
+  workspacePaths: ["/w"],
+  transcriptPath: `/Users/me/.gemini/antigravity-cli/brain/${ID}/.system_generated/logs/transcript.jsonl`,
+};
+const agyStop = { ...agyStart, hookEventName: "Stop" };
+
+test("agy SessionStart records camelCase payload with workspacePaths fallback and prints {}", POSIX_HARNESS, () => {
+  const agy = setup({ bin: "agy", argv: ["agy", "--model", "gemini-4", "--dangerously-skip-permissions"], app: "antigravity", hookArgs: "--agent agy" });
+  const stdout = agy.run(agyStart).toString("utf8");
+  assert.equal(stdout, "{}\n");
+  const got = agy.set(agy.calls());
+  assert.equal(got["revive.agent"], "agy");
+  assert.equal(got["revive.session"], ID);
+  assert.equal(got["revive.cwd"], "/w");
+  assert.equal(got["revive.flags"], '["--model","gemini-4","--dangerously-skip-permissions"]');
+});
+
+test("agy Stop records an unrecorded session and returns early once recorded without scanning processes", POSIX_HARNESS, () => {
+  const unrecorded = setup({ bin: "agy", argv: ["agy", "--model", "gemini-4"], app: "antigravity", hookArgs: "--agent agy" });
+  assert.equal(unrecorded.run(agyStop, { env: { XDG_STATE_HOME: unrecorded.dir } }).toString("utf8"), "{}\n");
+  assert.equal(unrecorded.set(unrecorded.calls())["revive.session"], ID);
+
+  // Even when fg no longer owns the hook, Stop returns immediately after reading labels (no hookOwner/processes debug output).
+  const already = setup({
+    bin: "agy",
+    argv: ["agy", "--model", "gemini-4"],
+    app: "antigravity",
+    hookArgs: "--agent agy",
+    labels: { ...remembered, "revive.agent": "agy", "revive.session": ID },
+  });
+  already.state({ fg: deadPid() });
+  const stopped = spawnSync(join(already.dir, "outer", "agy"), [], {
+    input: JSON.stringify(agyStop),
+    encoding: "utf8",
+    env: { ...base, HC_TERMINAL_ID: "t1", REVIVE_HC: join(already.dir, "hc"), FAKE_FG: "", REVIVE_DEBUG: "1" },
+  });
+  assert.equal(stopped.status, 0);
+  assert.equal(stopped.stdout, "{}\n");
+  assert.equal(stopped.stderr, "");
+  assert.deepEqual(already.calls(), []);
+});
+
+test("agy -p leaves any remembered session alone and still prints {}", POSIX_HARNESS, () => {
+  const oneShot = setup({
+    bin: "agy",
+    argv: ["agy", "-p", "hi"],
+    app: "antigravity",
+    hookArgs: "--agent agy",
+    labels: { ...remembered, "revive.agent": "agy", "revive.session": ID },
+  });
+  assert.equal(oneShot.run({ ...agyStart, conversationId: "11111111-2222-4333-8444-555566667777" }).toString("utf8"), "{}\n");
+  assert.deepEqual(oneShot.calls(), []);
+});
+
+test("agy detached watcher settles when agy exits and its shell survives, and keeps on hangup", POSIX_HARNESS, async () => {
+  const agyRec = { ...remembered, "revive.agent": "agy", "revive.session": ID };
+  const agyOpts = { bin: "agy", argv: ["agy"], app: "antigravity", hookArgs: "--agent agy", labels: agyRec };
+  // Once outer's hook finishes, FAKE_FG (outer's pid) has exited, so watch sees it dead and settles via outlived.
+  const exited = setup(agyOpts);
+  exited.run(agyStart, { env: { REVIVE_WATCH_MS: "50", REVIVE_SETTLE_MS: "150", FAKE_PID: String(process.pid), XDG_STATE_HOME: exited.dir } });
+  const initialCalls = exited.calls().length;
+  for (let i = 0; i < 60 && exited.calls().length <= initialCalls; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(exited.calls().length > initialCalls, "watcher clears the session after agy exits");
+  assert.equal(exited.set([exited.calls().at(-1)])["revive.session"], "");
+
+  // When the terminal's shell died too (reboot / core restart), watch runs settle (hc get) and keeps the record.
+  const reboot = setup(agyOpts);
+  reboot.run(agyStart, { env: { REVIVE_WATCH_MS: "50", REVIVE_SETTLE_MS: "100", FAKE_PID: String(deadPid()), XDG_STATE_HOME: reboot.dir } });
+  const afterHookGets = reboot.gets().length;
+  const rebootCalls = reboot.calls().length;
+  const watchDir = join(reboot.dir, "herdr-revive", "watch");
+  const stampGone = () => !existsSync(watchDir) || readdirSync(watchDir).length === 0;
+  for (let i = 0; i < 60 && (reboot.gets().length <= afterHookGets || !stampGone()); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(reboot.gets().length > afterHookGets, "watcher ran outlived check before asserting");
+  assert.ok(stampGone(), "watcher exited after settle");
+  assert.equal(reboot.calls().length, rebootCalls, "hangup leaves the remembered session intact");
+});
+
+test("agy reuses the watcher for the same session and supersedes it when switching conversations", POSIX_HARNESS, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "revive-agy-dedup-"));
+  const S2 = "11111111-2222-4333-8444-555566667777";
+  const hc = join(dir, "hc");
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ labels: {} }));
+  writeFileSync(hc, `#!/usr/bin/env node
+const fs = require("fs"), dir = ${JSON.stringify(dir)};
+const [cmd, t, ...rest] = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(dir + "/state.json", "utf8"));
+if (cmd === "get") {
+  console.log(JSON.stringify({ address: t, state: "live", pid: ${process.pid}, cwd: "/w", labels: state.labels,
+    status: { app: "antigravity", state: "working" },
+    foreground: { pid: Number(process.env.AGY_PID), argv: ["agy"], cwd: "/w" } }));
+} else if (cmd === "label") {
+  const patch = Object.fromEntries(rest.map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
+  state.labels = { ...state.labels, ...patch };
+  fs.writeFileSync(dir + "/state.json", JSON.stringify(state));
+}
+`);
+  chmodSync(hc, 0o755);
+  const agyScript = join(dir, "agy");
+  writeFileSync(agyScript, `#!/bin/sh
+export AGY_PID=$$
+node ${JSON.stringify(ENGINE)} hook --agent agy <<EOF
+${JSON.stringify(agyStart)}
+EOF
+while [ ! -f ${JSON.stringify(join(dir, "step2"))} ]; do sleep 0.05; done
+node ${JSON.stringify(ENGINE)} hook --agent agy <<EOF
+${JSON.stringify(agyStart)}
+EOF
+touch ${JSON.stringify(join(dir, "step2.done"))}
+while [ ! -f ${JSON.stringify(join(dir, "step3"))} ]; do sleep 0.05; done
+node ${JSON.stringify(ENGINE)} hook --agent agy <<EOF
+${JSON.stringify({ ...agyStart, conversationId: S2 })}
+EOF
+touch ${JSON.stringify(join(dir, "step3.done"))}
+while [ ! -f ${JSON.stringify(join(dir, "exit"))} ]; do sleep 0.05; done
+`);
+  chmodSync(agyScript, 0o755);
+  const child = execFile(agyScript, [], { env: { ...base, HC_TERMINAL_ID: "t1", REVIVE_HC: hc, REVIVE_WATCH_MS: "50", REVIVE_SETTLE_MS: "50", XDG_STATE_HOME: dir } });
+  const watchDir = join(dir, "herdr-revive", "watch");
+  const alivePid = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+  try {
+    let stampFile = null;
+    for (let i = 0; i < 60 && !stampFile; i++) {
+      const entries = existsSync(watchDir) ? readdirSync(watchDir) : [];
+      if (entries.length) stampFile = join(watchDir, entries[0]);
+      else await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(stampFile, "watcher wrote its state file");
+    const [pid1, ses1] = readFileSync(stampFile, "utf8").trim().split("\n");
+    assert.equal(ses1, ID);
+    writeFileSync(join(dir, "step2"), "");
+    for (let i = 0; i < 60 && !existsSync(join(dir, "step2.done")); i++) await new Promise((r) => setTimeout(r, 50));
+    const [pidAfterSame] = readFileSync(stampFile, "utf8").trim().split("\n");
+    assert.equal(pidAfterSame, pid1, "same session reuses the existing watcher");
+    writeFileSync(join(dir, "step3"), "");
+    for (let i = 0; i < 60 && !existsSync(join(dir, "step3.done")); i++) await new Promise((r) => setTimeout(r, 50));
+    let pid2 = pid1;
+    for (let i = 0; i < 60 && pid2 === pid1; i++) {
+      pid2 = readFileSync(stampFile, "utf8").trim().split("\n")[0];
+      if (pid2 === pid1) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.notEqual(pid2, pid1, "new conversation starts a replacement watcher");
+    for (let i = 0; i < 40 && alivePid(Number(pid1)); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(alivePid(Number(pid1)), false, "superseded watcher exits cleanly");
+    writeFileSync(join(dir, "exit"), "");
+    await new Promise((r) => child.once("close", r));
+    for (let i = 0; i < 60 && (existsSync(stampFile) || JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).labels["revive.session"] !== ""); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).labels["revive.session"], "", "active watcher settles new session on exit");
+  } finally {
+    child.kill();
+  }
 });
