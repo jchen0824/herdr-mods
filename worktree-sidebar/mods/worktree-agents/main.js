@@ -322,8 +322,8 @@ export default class Agents extends View {
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
       const renameAgent = (cx) => {
-        const many = allTabCounts.get(a.tab) > 1;
-        run(many ? "pane.rename" : "tab.rename", many ? { pane: a.pane } : { id: a.tab });
+        const usePane = Boolean(a.pane_name) || allTabCounts.get(a.tab) > 1;
+        run(usePane ? "pane.rename" : "tab.rename", usePane ? { pane: a.pane } : { id: a.tab });
         this.hovered = null;
         cx.notify();
       };
