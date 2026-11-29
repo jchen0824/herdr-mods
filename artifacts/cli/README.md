@@ -24,16 +24,21 @@ release lacks the file, or the checksum does not match.
   distribution). There is no Windows build: the program has never been tried on Windows, and its
   server tests run only on Unix. Intel Macs build from source.
 
-No release exists until the first tag is pushed. Until then the script fails with "no
+No release exists until the first one is cut (see below). Until then the script fails with "no
 herdr-artifact-v* release found", and building from source is the only way.
 
 ### Cutting a release
 
-Set the version in `Cargo.toml`, merge it to `main`, then:
+Set the version in `Cargo.toml` and merge it to `main`. Then either:
 
-```sh
-git tag herdr-artifact-v0.1.0 && git push origin herdr-artifact-v0.1.0
-```
+- On GitHub, open Actions, pick `release-artifact-cli`, press Run workflow on `main` and turn
+  `dry-run` off. The workflow tags the commit `herdr-artifact-v<version>` itself. It refuses when
+  that tag already exists, and when it is not run on `main`.
+- Or push the tag yourself:
+
+  ```sh
+  git tag herdr-artifact-v0.1.0 && git push origin herdr-artifact-v0.1.0
+  ```
 
 The `release-artifact-cli` workflow refuses a tag that differs from `Cargo.toml`'s version. It
 builds the three binaries, runs `cargo test --locked` on each, and creates the GitHub release with

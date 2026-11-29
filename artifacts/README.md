@@ -17,8 +17,8 @@ render artifacts itself: a mod can't show a web page.
 
    It downloads the build for your computer from the latest `herdr-artifact-v*` release and checks
    its checksum. Builds exist for macOS on Apple Silicon and Linux on x86_64 and aarch64; there is
-   no Windows build. No release exists until the first tag is pushed
-   (`git tag herdr-artifact-v0.1.0 && git push origin herdr-artifact-v0.1.0`). Until then, or on
+   no Windows build. No release exists until the first one is cut (see
+   [cli/README.md](cli/README.md)). Until then, or on
    another platform, build from source: in a clone of this repository,
    `cd artifacts/cli && just install` (Rust 1.89 or newer). See [cli/README.md](cli/README.md).
    Agents learn it from `herdr-artifact --skill`.

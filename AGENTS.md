@@ -93,7 +93,8 @@ cd artifacts/cli/e2e && npm ci && npx playwright install chromium && npm test  #
   Chromium. `make check` runs neither. `artifacts/cli/install.sh` (POSIX `sh`) installs a release
   binary into `~/.local/bin` after checking `SHA256SUMS`; `tests/install.rs` runs it against a
   made-up release folder.
-- `.github/workflows/release-artifact-cli.yml`: a pushed tag `herdr-artifact-v<version>` (matching
+- `.github/workflows/release-artifact-cli.yml`: a run by hand on `main` with `dry-run` off (it makes
+  the tag), or a pushed tag `herdr-artifact-v<version>` (matching
   `artifacts/cli/Cargo.toml`) builds macOS arm64 and static Linux x86_64 and aarch64 binaries, runs
   `cargo test --locked` on each, and creates the GitHub release with the archives and `SHA256SUMS`.
   Run by hand, it builds without releasing (`dry-run`). Cutting a tag needs the user's instruction.
