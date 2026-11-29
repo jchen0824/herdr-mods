@@ -19,11 +19,7 @@
 //                                 sessions nobody recorded (started before Revive
 //                                 was installed, or with hooks off), or only T's; --dry-run says what
 //                                 it would write
-<<<<<<< ours
-//   revive.mjs install [--zsh] [--bash] [--no-shell] [--no-codex] [--no-pi] [--no-omp] [--no-droid] [--no-cursor] [--no-copilot] [--no-opencode]
-=======
-//   revive.mjs install [--zsh] [--bash] [--no-shell] [--no-codex] [--no-pi] [--no-omp] [--no-droid] [--no-cursor] [--no-copilot] [--no-agy] [--no-muse]
->>>>>>> theirs
+//   revive.mjs install [--zsh] [--bash] [--no-shell] [--no-codex] [--no-pi] [--no-omp] [--no-droid] [--no-cursor] [--no-copilot] [--no-agy] [--no-muse] [--no-opencode]
 //   revive.mjs uninstall
 //   revive.mjs doctor             what is installed, as JSON
 //
@@ -425,16 +421,11 @@ async function outlived(t, pid, session, agentPid) {
   if (!(await coreUp())) return false;
   const now = await getTerminal(t).catch(() => null);
   if (!now || now.state !== "live" || !pid || now.pid !== pid || !alive(now.pid)) return false;
-<<<<<<< ours
-  if (readRecord(now.labels)?.session !== session) return false;
-  // OpenCode still in the foreground: its plugin was reloaded, or a new one is resuming it.
-  if (liveAgent(now) === "opencode") return false;
-  return liveAgent(now) !== "copilot" || now.foreground?.pid === agentPid;
-=======
   const rec = readRecord(now.labels);
   if (rec?.session !== session) return false;
+  // OpenCode still in the foreground: its plugin was reloaded, or a new one is resuming it.
+  if (liveAgent(now) === "opencode") return false;
   return liveAgent(now) !== rec.agent || now.foreground?.pid === agentPid;
->>>>>>> theirs
 }
 
 // ── records read back ───────────────────────────────────────────────────────
@@ -1626,7 +1617,6 @@ async function install(args, remove = false) {
       }
     } catch (err) { warnings.push(err.message); }
   }
-<<<<<<< ours
   if (!args.includes(OPENCODE.flag) && (remove ? existsSync(opencodeDir()) : opencodePresent())) {
     try {
       const files = linkOpencode(remove);
@@ -1636,7 +1626,7 @@ async function install(args, remove = false) {
       if (err instanceof InvalidJson) notes.push(`Skipped OpenCode: ${tilde(err.path)} is not valid JSON; fix it and run ${remove ? "uninstall" : "install"} again.`);
       else warnings.push(err.message);
     }
-=======
+  }
   // Muse: a plugin of Revive's own, through Muse's CLI.
   if (!args.includes("--no-muse") && musePresent()) {
     try {
@@ -1645,7 +1635,6 @@ async function install(args, remove = false) {
         if (!remove) notes.push("Muse loads the plugin the next time a session starts.");
       }
     } catch (err) { warnings.push(`Couldn't ${remove ? "remove" : "install"} the Muse plugin: ${String(err?.stderr || err?.message || err).trim().split("\n")[0]}`); }
->>>>>>> theirs
   }
   if (!args.includes("--no-shell")) {
     const kindOf = (rc) => Object.keys(RC).find((k) => RC[k]() === rc) ?? null;
@@ -1747,12 +1736,9 @@ export function doctorReport() {
     engine: ENGINE,
     ...hooks,
     ...Object.fromEntries(EXTENSION_AGENTS.map((key) => [key, existsSync(EXTENSIONS[key].dir()) ? safe(() => isExtension(key, extensionPath(key))) : null])),
-<<<<<<< ours
     opencode: opencodePresent() ? safe(() => isOpencodeStub() && (readJson(OPENCODE.cli()).plugins ?? []).includes(OPENCODE.entry)) : null,
-=======
     // A short wait: the panel asks for this on every refresh.
     muse: musePresent() ? safe(() => Boolean(museState(5_000)?.trusted)) : null,
->>>>>>> theirs
     shell: Object.fromEntries(Object.entries(RC).map(([s, rc]) => [s, safe(() => { const f = rc(); return Boolean(f) && readText(f).includes(BEGIN); })])),
   };
   // Windows: whether PowerShell runs a profile at all (see executionPolicy).
