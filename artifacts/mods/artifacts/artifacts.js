@@ -5,7 +5,8 @@ import { exec, home } from "herdr";
 
 export const BIN = "herdr-artifact";
 export const ORIGIN = "http://127.0.0.1:7501";
-export const MISSING = `${BIN} is not installed. Build it from source: in a clone of herdr-mods, run "just install" in artifacts/cli (it goes to ~/.local/bin).`;
+export const INSTALL = "curl -fsSL https://raw.githubusercontent.com/jchen0824/herdr-mods/main/artifacts/cli/install.sh | sh";
+export const MISSING = `${BIN} is not installed. Install it into ~/.local/bin with: ${INSTALL}. Or build it from source: in a clone of herdr-mods, run "just install" in artifacts/cli.`;
 
 // The folder the CLI keeps its store in, watched only to know when to ask the CLI again.
 export const storeFolder = () => `${home()}/.herdr/artifacts`;
@@ -23,7 +24,7 @@ export class CliError extends Error {
   constructor(message, missing = false) { super(message); this.missing = missing; }
 }
 
-// Herdr runs programs with the login shell's PATH. `just install` puts the binary in ~/.local/bin,
+// Herdr runs programs with the login shell's PATH. install.sh and `just install` put the binary in ~/.local/bin,
 // which many people add only in their interactive shell, so that folder is tried too.
 let program = null;
 const places = () => [BIN, `${home()}/.local/bin/${BIN}`];

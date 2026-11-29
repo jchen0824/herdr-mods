@@ -134,7 +134,8 @@ test("the binary is found in ~/.local/bin when it is not on Herdr's PATH", async
 
 test("errors: a missing binary, a failed command, output that isn't JSON", async () => {
   setHandler(() => { throw new Error("spawn herdr-artifact ENOENT"); });
-  await assert.rejects(A.cli(["list"]), (e) => e.missing && e.message === A.MISSING && /just install/.test(e.message));
+  await assert.rejects(A.cli(["list"]), (e) => e.missing && e.message === A.MISSING
+    && e.message.indexOf(A.INSTALL) >= 0 && e.message.indexOf(A.INSTALL) < e.message.indexOf("just install"));
   setHandler(() => ({ code: 127, stdout: "", stderr: "command not found" }));
   await assert.rejects(A.cli(["list"]), (e) => e.missing);
   setHandler(() => ({ code: 1, stdout: '{"error":"t7 is not running an agent now: the comment is saved, not sent"}', stderr: "" }));
