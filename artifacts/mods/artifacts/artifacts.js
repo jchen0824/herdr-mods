@@ -35,7 +35,7 @@ export const forgetProgram = () => { program = null; };
 async function started(args) {
   for (const candidate of program ? [program] : places()) {
     let r;
-    try { r = await exec(candidate, [...args, "--json"]); } catch { continue; }
+    try { r = await exec(candidate, [args[0], "--json", ...args.slice(1)]); } catch { continue; }
     // A shell answers 127 when it can't find the program.
     if (r.code === 127) continue;
     program = candidate;
@@ -59,8 +59,9 @@ export async function cli(args) {
 export const commands = {
   list: () => ["list"],
   show: (id) => ["show", id],
-  comment: (id, body) => ["comment", id, body, "--author", "person"],
-  reply: (comment, body) => ["reply", comment, body, "--author", "person"],
+  // What a person types can start with a hyphen (a list item), so it goes after `--`, where nothing is read as an option.
+  comment: (id, body) => ["comment", "--author", "person", "--", id, body],
+  reply: (comment, body) => ["reply", "--author", "person", "--", comment, body],
   resolve: (comment) => ["resolve", comment],
   reopen: (comment) => ["reopen", comment],
   send: (comment) => ["send", comment],

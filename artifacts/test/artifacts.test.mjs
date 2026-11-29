@@ -102,8 +102,8 @@ test("the review address for one and several artifacts", () => {
 
 test("the command lines", async () => {
   const c = A.commands;
-  assert.deepEqual(c.comment("p-1", "Make it blue"), ["comment", "p-1", "Make it blue", "--author", "person"]);
-  assert.deepEqual(c.reply("c_1", "ok"), ["reply", "c_1", "ok", "--author", "person"]);
+  assert.deepEqual(c.comment("p-1", "Make it blue"), ["comment", "--author", "person", "--", "p-1", "Make it blue"]);
+  assert.deepEqual(c.reply("c_1", "ok"), ["reply", "--author", "person", "--", "c_1", "ok"]);
   assert.deepEqual(c.resolve("c_1"), ["resolve", "c_1"]);
   assert.deepEqual(c.reopen("c_1"), ["reopen", "c_1"]);
   assert.deepEqual(c.send("c_1"), ["send", "c_1"]);
@@ -113,7 +113,7 @@ test("the command lines", async () => {
   replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_9"}}', stderr: "" });
   const out = await A.cli(c.comment("p-1", "--not-a-flag"));
   assert.equal(out.comment.id, "c_9");
-  assert.deepEqual(calls[0], ["herdr-artifact", "comment", "p-1", "--not-a-flag", "--author", "person", "--json"]);
+  assert.deepEqual(calls[0], ["herdr-artifact", "comment", "--json", "--author", "person", "--", "p-1", "--not-a-flag"]);
 });
 
 test("the binary is found in ~/.local/bin when it is not on Herdr's PATH", async () => {
@@ -148,15 +148,15 @@ test("errors: a missing binary, a failed command, output that isn't JSON", async
 test("a reply on a sent thread goes to the agent; on an unsent one it stays a note", async () => {
   replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_1"}}', stderr: "" });
   assert.deepEqual(await A.reply("c_1", "Thanks", false), { text: "Reply saved." });
-  assert.deepEqual(calls, [["herdr-artifact", "reply", "c_1", "Thanks", "--author", "person", "--json"]]);
+  assert.deepEqual(calls, [["herdr-artifact", "reply", "--json", "--author", "person", "--", "c_1", "Thanks"]]);
 
   calls.length = 0;
   replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_1"}}', stderr: "" },
     { code: 0, stdout: '{"artifact":"p-1","comment":"c_1","terminal":"t7"}', stderr: "" });
   assert.deepEqual(await A.reply("c_1", "Smaller", true), { text: "Reply saved and sent to the agent." });
   assert.deepEqual(calls, [
-    ["herdr-artifact", "reply", "c_1", "Smaller", "--author", "person", "--json"],
-    ["herdr-artifact", "send", "c_1", "--json"],
+    ["herdr-artifact", "reply", "--json", "--author", "person", "--", "c_1", "Smaller"],
+    ["herdr-artifact", "send", "--json", "c_1"],
   ]);
 
   // send refuses: the reply is saved and its reason is shown.

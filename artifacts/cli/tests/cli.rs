@@ -33,8 +33,8 @@ impl Scratch {
     fn run(&self, terminal: Option<&str>, args: &[&str]) -> (i32, Value) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-artifact"));
         command
-            .args(args)
             .arg("--json")
+            .args(args)
             .env("HERDR_ARTIFACTS_HOME", self.0.join("store"))
             .env("HERDR_ARTIFACT_HC", self.0.join("fake-hc"));
         match terminal {
@@ -125,6 +125,17 @@ fn two_artifacts_never_get_the_same_comment_id() {
     let on_b = s.ok(None, &["comment", &b, "Same words"])["comment"]["id"].as_str().unwrap().to_owned();
     assert_ne!(on_a, on_b);
     assert_eq!(s.ok(None, &["resolve", &on_b])["artifact"].as_str(), Some(b.as_str()));
+}
+
+#[test]
+fn a_body_that_starts_with_a_hyphen_is_taken_after_the_separator() {
+    let s = Scratch::new();
+    let id = s.ok(Some("t7"), &["publish", &s.file("a.md", "a")])["id"].as_str().unwrap().to_owned();
+    let made = s.ok(None, &["comment", "--author", "person", "--", &id, "- Increase the spacing"]);
+    assert_eq!(made["comment"]["body"], "- Increase the spacing");
+    let cid = made["comment"]["id"].as_str().unwrap().to_owned();
+    let replied = s.ok(None, &["reply", "--author", "person", "--", &cid, "--not-a-flag"]);
+    assert_eq!(replied["comment"]["replies"][0]["body"], "--not-a-flag");
 }
 
 #[test]
