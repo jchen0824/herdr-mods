@@ -71,6 +71,16 @@ export class Looking {
   stillAt(id) { return this.id === (id ?? null); }
 }
 
+/** Unsent comment text, kept per artifact, so what was written for one is never saved on another. */
+export class Drafts {
+  constructor() { this.kept = new Map(); }
+  /** Keeps `text` for the artifact being left, and returns what was kept for the one being opened. */
+  move(from, to, text) {
+    if (from) { if (text.trim()) this.kept.set(from, text); else this.kept.delete(from); }
+    return (to && this.kept.get(to)) || "";
+  }
+}
+
 export function reviewUrl(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (!list.length) throw new CliError("no artifact to review");

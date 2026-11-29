@@ -17,6 +17,7 @@ export default class Artifacts extends View {
     this.filter = this.demo ? "all" : "ready"; this.picked = [];
     this.cur = null; this.notice = null; this.busy = null;
     this.looking = new A.Looking();
+    this.drafts = new A.Drafts();
     this.replyTo = null; this.watching = false;
     this.size = { width: 1000, height: 700 };
     // Text states can't be made during render.
@@ -83,12 +84,19 @@ export default class Artifacts extends View {
     });
   }
 
+  /** Puts the comment box's text away under the artifact it was written for, and brings back the next one's. */
+  switchDraft(to) {
+    this.draft.set_value(this.drafts.move(this.looking.id, to, this.draft.value()));
+    this.reply.set_value("");
+  }
+
   openArtifact(id, cx) {
+    this.switchDraft(id);
     this.cur = null; this.notice = null; this.replyTo = null;
     this.reload(cx, id);
   }
 
-  back(cx) { this.looking.at(null); this.cur = null; this.notice = null; this.replyTo = null; cx.notify(); }
+  back(cx) { this.switchDraft(null); this.looking.at(null); this.cur = null; this.notice = null; this.replyTo = null; cx.notify(); }
 
   review(ids, cx) {
     if (this.demo) { this.notice = { text: `Demo mode: would open ${A.reviewUrl(ids)}` }; cx.notify(); return; }
@@ -102,7 +110,7 @@ export default class Artifacts extends View {
     if (!body || !id) return;
     this.act(cx, send ? "Sending" : "Saving", async () => {
       const made = await A.cli(A.commands.comment(id, body));
-      this.draft.set_value("");
+      if (this.looking.stillAt(id)) this.draft.set_value("");
       if (!send) return { text: "Saved as a note." };
       try { await A.cli(A.commands.send(made.comment.id)); }
       catch (e) { return { error: true, text: `Saved, not sent: ${e.message}` }; }

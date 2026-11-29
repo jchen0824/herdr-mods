@@ -197,3 +197,13 @@ test("an answer for an artifact the person has left is not shown", () => {
   assert.equal(looking.stillAt("pricing-1"), false, "they opened another artifact");
   assert.equal(looking.stillAt("copy-2"), true);
 });
+
+test("a draft stays with the artifact it was written for", () => {
+  const drafts = new A.Drafts();
+  assert.equal(drafts.move(null, "pricing-1", ""), "");
+  assert.equal(drafts.move("pricing-1", null, "Name the limit"), "", "the library has no draft");
+  assert.equal(drafts.move(null, "copy-2", ""), "", "another artifact does not get it");
+  assert.equal(drafts.move("copy-2", "pricing-1", "Too long"), "Name the limit");
+  assert.equal(drafts.move("pricing-1", "copy-2", "  "), "Too long", "an emptied draft is forgotten");
+  assert.equal(drafts.move("copy-2", "pricing-1", "Too long"), "");
+});
