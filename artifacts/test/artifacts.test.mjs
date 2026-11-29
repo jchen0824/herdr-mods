@@ -116,6 +116,22 @@ test("the command lines", async () => {
   assert.deepEqual(calls[0], ["herdr-artifact", "comment", "p-1", "--not-a-flag", "--author", "person", "--json"]);
 });
 
+test("the binary is found in ~/.local/bin when it is not on Herdr's PATH", async () => {
+  A.forgetProgram();
+  const local = "/home/test/.local/bin/herdr-artifact";
+  setHandler((cmd) => { if (cmd !== local) throw new Error("spawn herdr-artifact ENOENT"); return { code: 0, stdout: "[]", stderr: "" }; });
+  assert.deepEqual(await A.cli(["list"]), []);
+  assert.deepEqual(calls.map((c) => c[0]), ["herdr-artifact", local]);
+  calls.length = 0;
+  await A.cli(["list"]);
+  assert.deepEqual(calls.map((c) => c[0]), [local], "the place that answered is used from then on");
+  const hcCalls = [];
+  await A.openReview("p-1", { hc: async (args) => { hcCalls.push(args); return { code: 0, stdout: "", stderr: "" }; },
+    run: async () => ({ code: 0, stdout: "", stderr: "" }), get: (() => { let n = 0; return async () => { n += 1; if (n < 2) throw new Error("refused"); return { status: 200 }; }; })() });
+  assert.equal(hcCalls[0].at(-2), local, "the review server starts from the same place");
+  A.forgetProgram();
+});
+
 test("errors: a missing binary, a failed command, output that isn't JSON", async () => {
   setHandler(() => { throw new Error("spawn herdr-artifact ENOENT"); });
   await assert.rejects(A.cli(["list"]), (e) => e.missing && e.message === A.MISSING && /just install/.test(e.message));

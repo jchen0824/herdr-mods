@@ -23,12 +23,31 @@ export class CliError extends Error {
   constructor(message, missing = false) { super(message); this.missing = missing; }
 }
 
+// Herdr runs programs with the login shell's PATH. `just install` puts the binary in ~/.local/bin,
+// which many people add only in their interactive shell, so that folder is tried too.
+let program = null;
+const places = () => [BIN, `${home()}/.local/bin/${BIN}`];
+
+/** The program that last answered, for starting the review server with the same one. */
+export const programPath = () => program ?? BIN;
+export const forgetProgram = () => { program = null; };
+
+async function started(args) {
+  for (const candidate of program ? [program] : places()) {
+    let r;
+    try { r = await exec(candidate, [...args, "--json"]); } catch { continue; }
+    // A shell answers 127 when it can't find the program.
+    if (r.code === 127) continue;
+    program = candidate;
+    return r;
+  }
+  program = null;
+  throw new CliError(MISSING, true);
+}
+
 /** Runs one command with --json and returns its result; throws a CliError with its error text. */
 export async function cli(args) {
-  let r;
-  try { r = await exec(BIN, [...args, "--json"]); } catch { throw new CliError(MISSING, true); }
-  // A shell answers 127 when it can't find the program.
-  if (r.code === 127) throw new CliError(MISSING, true);
+  const r = await started(args);
   let out = null;
   try { out = JSON.parse(r.stdout); } catch { /* not JSON: reported below */ }
   if (out && !Array.isArray(out) && typeof out.error === "string") throw new CliError(out.error);
@@ -208,7 +227,7 @@ export async function openReview(ids, deps) {
   const url = reviewUrl(ids);
   const { hc, run = exec, get = fetch, platform = "macos" } = deps;
   if (!(await serving(get))) {
-    const started = await hc(["run", "--bg", "--no-parent", "--name", "artifact-serve", "--", BIN, "serve"]);
+    const started = await hc(["run", "--bg", "--no-parent", "--name", "artifact-serve", "--", programPath(), "serve"]);
     if (started.code !== 0) throw new CliError((started.stderr || started.stdout || "could not start the review server").trim());
     let up = false;
     for (let i = 0; i < 25 && !up; i++) { await run("sleep", ["0.2"]); up = await serving(get); }

@@ -45,6 +45,8 @@ review page: after saving it, the mod runs `herdr-artifact send`, which types th
 into the agent's terminal. If `send` refuses, the reply stays saved and the mod shows the reason. A
 reply on a thread that was never sent is saved as a note.
 
+The mod looks for `herdr-artifact` on the PATH Herdr runs programs with, then in `~/.local/bin`, where `just install` puts it.
+
 ## What it does to your machine
 
 - Runs `herdr-artifact` (`list`, `show`, `comment`, `reply`, `resolve`, `reopen`, `status`, `send`,
