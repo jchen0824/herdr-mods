@@ -9,9 +9,19 @@ render artifacts itself: a mod can't show a web page.
 
 ## Install
 
-1. Install the command-line program. Today it is built from source: in a clone of this repository,
-   `cd artifacts/cli && just install` puts `herdr-artifact` in `~/.local/bin` (Rust 1.89 or newer;
-   see [cli/README.md](cli/README.md)). Agents learn it from `herdr-artifact --skill`.
+1. Install the command-line program into `~/.local/bin`:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/jchen0824/herdr-mods/main/artifacts/cli/install.sh | sh
+   ```
+
+   It downloads the build for your computer from the latest `herdr-artifact-v*` release and checks
+   its checksum. Builds exist for macOS on Apple Silicon and Linux on x86_64 and aarch64; there is
+   no Windows build. No release exists until the first tag is pushed
+   (`git tag herdr-artifact-v0.1.0 && git push origin herdr-artifact-v0.1.0`). Until then, or on
+   another platform, build from source: in a clone of this repository,
+   `cd artifacts/cli && just install` (Rust 1.89 or newer). See [cli/README.md](cli/README.md).
+   Agents learn it from `herdr-artifact --skill`.
 2. Install the mod: `make install MOD=artifacts` from a clone, or copy `mods/artifacts` into
    `~/.config/herdr-app/mods/` and run `herdr-app check ~/.config/herdr-app/mods/artifacts`.
 3. Optional: merge `keys.json` into yours to open it with **⌘⇧A** on macOS.
@@ -45,7 +55,8 @@ review page: after saving it, the mod runs `herdr-artifact send`, which types th
 into the agent's terminal. If `send` refuses, the reply stays saved and the mod shows the reason. A
 reply on a thread that was never sent is saved as a note.
 
-The mod looks for `herdr-artifact` on the PATH Herdr runs programs with, then in `~/.local/bin`, where `just install` puts it.
+The mod looks for `herdr-artifact` on the PATH Herdr runs programs with, then in `~/.local/bin`, where the install script and `just install` put it. When it finds neither, it
+shows the install command.
 
 ## What it does to your machine
 

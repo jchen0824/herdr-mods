@@ -7,13 +7,47 @@ answers in the thread and publishes the next version.
 It is one static binary with no runtime to install. It needs herdr-core (`hc`) only to send comments
 to an agent.
 
-## Build and install
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jchen0824/herdr-mods/main/artifacts/cli/install.sh | sh
+```
+
+The script picks the build for this computer from the latest `herdr-artifact-v*` release of this
+repository, checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin`. It says
+whether that folder is on your `PATH`. It installs nothing when the platform has no build, the
+release lacks the file, or the checksum does not match.
+
+- A version: `sh -s -- 0.1.0` after the pipe, or `HERDR_ARTIFACT_VERSION=0.1.0`.
+- Another folder: `HERDR_ARTIFACT_INSTALL_DIR=/some/bin`.
+- Builds exist for macOS on Apple Silicon, and Linux on x86_64 and aarch64 (static, any
+  distribution). There is no Windows build: the program has never been tried on Windows, and its
+  server tests run only on Unix. Intel Macs build from source.
+
+No release exists until the first tag is pushed. Until then the script fails with "no
+herdr-artifact-v* release found", and building from source is the only way.
+
+### Cutting a release
+
+Set the version in `Cargo.toml`, merge it to `main`, then:
+
+```sh
+git tag herdr-artifact-v0.1.0 && git push origin herdr-artifact-v0.1.0
+```
+
+The `release-artifact-cli` workflow refuses a tag that differs from `Cargo.toml`'s version. It
+builds the three binaries, runs `cargo test --locked` on each, and creates the GitHub release with
+`herdr-artifact-<version>-<target>.tar.gz` for each target and `SHA256SUMS`. Run by hand from the
+Actions tab, it builds and keeps the files as workflow artifacts without releasing (`dry-run`).
+
+## Build from source
 
 ```sh
 cd artifacts/cli
 cargo test                 # the suite
 just check                 # fmt, clippy and the suite, as CI runs them
 just install               # builds a release binary into ~/.local/bin
+cargo test --test install  # install.sh against a made-up release folder
 cd e2e && npm ci && npx playwright install chromium && npm test   # the review page in Chromium
 ```
 

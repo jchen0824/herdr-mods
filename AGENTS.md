@@ -40,7 +40,7 @@ make herdr-check                # herdr-app check on every mod (CI installs Herd
 make hooks                      # use .githooks: reject non-conventional commit subjects
 node scripts/check-commits.mjs --message 'fix(kube): retry loading clusters'
 herdr-app check ~/.config/herdr-app/mods/<name>   # Herdr's own check, on an installed copy
-cd artifacts/cli && cargo test  # herdr-artifact; `just check` adds fmt and clippy, `just install` installs it
+cd artifacts/cli && cargo test  # herdr-artifact; `just check` adds fmt and clippy, `just install` installs it from source
 cd artifacts/cli/e2e && npm ci && npx playwright install chromium && npm test  # the review page in Chromium
 ```
 
@@ -90,7 +90,13 @@ cd artifacts/cli/e2e && npm ci && npx playwright install chromium && npm test  #
   `store.rs`). Its tests run the real binary against a scratch store under `/var/tmp`, with a
   stand-in `hc`. CI's `artifact-cli` job runs `cargo fmt --check`, `cargo clippy` and `cargo test`
   there; `artifact-review-e2e` runs `artifacts/cli/e2e` (Playwright, its own `package.json`) in
-  Chromium. `make check` runs neither.
+  Chromium. `make check` runs neither. `artifacts/cli/install.sh` (POSIX `sh`) installs a release
+  binary into `~/.local/bin` after checking `SHA256SUMS`; `tests/install.rs` runs it against a
+  made-up release folder.
+- `.github/workflows/release-artifact-cli.yml`: a pushed tag `herdr-artifact-v<version>` (matching
+  `artifacts/cli/Cargo.toml`) builds macOS arm64 and static Linux x86_64 and aarch64 binaries, runs
+  `cargo test --locked` on each, and creates the GitHub release with the archives and `SHA256SUMS`.
+  Run by hand, it builds without releasing (`dry-run`). Cutting a tag needs the user's instruction.
 - `scripts/check-mods.mjs` checks each folder is a complete entry, every `.js` parses,
   `??` is never mixed with `||`/`&&` without parentheses (QuickJS rejects it), and
   Herdr's generated `jsconfig.json`/`*.d.ts` are not committed.

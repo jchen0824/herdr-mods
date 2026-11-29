@@ -26,7 +26,7 @@ The whole mod has the theme's `surface` background and 13px text.
   colour: Working `working`, Needs review `done`, Changes requested `blocked`, Approved `idle`.
   A row with open comments has an `accent` border on `raised`; others `border` on `surface`.
 - Messages in a bordered box in place of the rows: "No artifacts yet" with the two publish commands,
-  "herdr-artifact is not installed" with how to build it, or "Could not read the artifacts" with
+  "herdr-artifact is not installed" with the install script's one-line command first and building from source second, or "Could not read the artifacts" with
   the CLI's error.
 
 **Artifact.**
@@ -128,5 +128,5 @@ its address. A publisher with no terminal is "a person".
 - With `props: { demo: true }` the library shows four artifacts with two "open" badges and four
   status colours, and the Pricing page shows three threads, one resolved in v2, and three versions.
 - With no artifacts, the library shows how an agent publishes one. Without `herdr-artifact`, it
-  shows how to build it.
+  shows the install command, then how to build it.
 - `mod.open {name: "artifacts"}` opens a dialog, and running it again closes it.
