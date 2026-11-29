@@ -49,6 +49,51 @@ function codexOneShot(args) {
   return false;
 }
 
+// The interactive CLI's options that take no value (codex 0.160 to 0.171).
+const CODEX_SWITCHES = new Set([
+  "--strict-config", "--oss", "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox",
+  "--dangerously-bypass-hook-trust", "--worktree", "--search", "--no-alt-screen", "--no-daemon",
+  "--yolo", "--full-auto",
+]);
+// Its subcommands: a first word that is one of them is not a prompt.
+const CODEX_COMMANDS = new Set([
+  "agents", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server",
+  "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply", "a",
+  "resume", "queue", "archive", "delete", "migrate-rollouts", "unarchive", "fork", "cloud",
+  "exec-server", "features", "help", "proto",
+]);
+
+/**
+ * The first message an interactive Codex was started with (`codex [OPTIONS]
+ * [PROMPT]`), or null when its command line has none or can't be read for
+ * sure: a subcommand (`resume`, `fork`, `exec`, …), an option Revive doesn't
+ * know (it may take a value), `-i` (it takes any number of files, the prompt
+ * among them), or more than one word left over. Option values are skipped, so
+ * a profile or model is never taken for the prompt.
+ */
+export function codexPrompt(argv = []) {
+  if (!Array.isArray(argv)) return null;
+  // `codex …`, or npm's launcher run by its interpreter: `node …/bin/codex.js …`.
+  let start = argsStart("codex", argv);
+  if (start === 1 && argv.length > 1 && INTERPRETERS.includes(base(argv[0]))) start = 2;
+  const args = argv.slice(start).map(String);
+  const words = [];
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "--") { words.push(...args.slice(i + 1)); break; }
+    if (!word.startsWith("-") || word === "-") { words.push(word); continue; }
+    if (word === "-i" || word === "--image" || word.startsWith("--image=") || /^-i./.test(word)) return null;
+    if (CODEX_SWITCHES.has(word)) continue;
+    if (CODEX_VALUE_FLAGS.has(word)) { i++; continue; }
+    // `--model=o3`, or a short option with its value attached (`-mo3`).
+    if (word.startsWith("--") && CODEX_VALUE_FLAGS.has(word.slice(0, word.indexOf("=")))) continue;
+    if (!word.startsWith("--") && word.length > 2 && CODEX_VALUE_FLAGS.has(word.slice(0, 2))) continue;
+    return null;
+  }
+  if (words.length !== 1 || CODEX_COMMANDS.has(words[0])) return null;
+  return words[0].trim() ? words[0] : null;
+}
+
 /**
  * The agents Revive can bring back, one entry each:
  * - `name`     what the person reads
@@ -400,6 +445,7 @@ export const AGENTS = {
       "--allow-url": true,
     },
   },
+<<<<<<< ours
   // OpenCode, checked against opencode 2.3.2. herdr-mods, not upstream Revive. It has no hooks
   // file: a TUI plugin (opencode/revive.js) sends the hooks from inside the terminal. It can't
   // tell /exit from a signal, so its one end reason, "exit", is settled like Copilot's
@@ -427,6 +473,97 @@ export const AGENTS = {
 
 /** OpenCode's subcommands that run once and quit, or start no TUI (`mini` has no plugins). */
 const OPENCODE_COMMANDS = new Set(["upgrade", "update", "uninstall", "acp", "api", "debug", "auth", "mcp", "plugin", "models", "stats", "mini", "run", "session", "service", "reload", "pair", "serve", "export", "import", "github", "web", "agent"]);
+=======
+  // Antigravity CLI: hooks live in ~/.gemini/config/hooks.json (groups mapped
+  // directly to events, no `hooks` wrapper). SessionStart fires at a
+  // conversation's first message (`-p` included), with camelCase fields
+  // (`hookEventName`, `conversationId`, `workspacePaths`, `transcriptPath`).
+  // There is no SessionEnd event, so the hook starts a detached waiter
+  // (`revive.mjs watch`) that settles via `outlived` when agy exits.
+  agy: {
+    name: "Antigravity CLI",
+    bin: "agy",
+    apps: ["antigravity", "agy", "antigravity-cli"],
+    argv0Only: true,
+    resume: (id, flags) => ["agy", ...flags, "--conversation", id],
+    fork: null,
+    end: () => "keep",
+    env: [],
+    oneShot: (args) => args.some((w) => w === "-p" || w === "--print" || w === "--prompt" || w === "acp" || w === "--input-format"),
+    carry: {
+      "--dangerously-skip-permissions": 0,
+      "--sandbox": 0,
+      "--model": 1,
+      "--effort": 1,
+      "--mode": 1,
+      "--agent": AGENT_NAME,
+    },
+    unattended: {
+      "--dangerously-skip-permissions": true,
+      "--mode": unless("plan"),
+    },
+  },
+  // Muse, checked against muse 1.4.24 on macOS: its hooks come from a plugin
+  // bundle (see revive.mjs), and get Claude Code's input. SessionStart fires
+  // at a session's first answer (source "startup") and at the first message
+  // after `muse resume <id>` (source "resume"), with `session_id` and `cwd`.
+  // The `muse` launcher execs a versioned binary (`muse-bin-1.4.24-R9131.1`),
+  // which is what the terminal's foreground shows. It has no fork on the
+  // command line. Its hooks run with a reduced environment, without
+  // HC_TERMINAL_ID: the engine finds the terminal from the process tree.
+  muse: {
+    name: "Muse",
+    bin: "muse",
+    match: (word) => {
+      const name = base(word);
+      return name === "muse" || /^muse-bin-[0-9]/.test(name);
+    },
+    apps: ["muse"],
+    // A short, common word: only as the program itself.
+    argv0Only: true,
+    resume: (id, flags) => ["muse", ...flags, "resume", id],
+    fork: null,
+    // /exit sends "other", and so might anything else that ends it; a hangup
+    // (a core restart, a reboot) sends no SessionEnd at all. "other" can't
+    // tell the person's exit from a signal, so it is settled by whether the
+    // terminal outlived Muse. clear and resume start another session in the
+    // same process, as in Claude Code. The trade-off: if Muse alone crashes or
+    // is killed and still sends a SessionEnd, its shell outlives it as after
+    // /exit, and the session is forgotten where Claude Code's ("other") would
+    // be kept. Muse 1.4.24's reason for those wasn't captured: if it is one of
+    // their own, mapping it to "keep" here keeps them.
+    end: (reason) => (reason === "clear" || reason === "resume" ? "ignore" : "settle"),
+    oneShot: museOneShot,
+    carry: {
+      "--model": 1,
+      "--reasoning-effort": 1,
+      "--effort": 1,
+      "--approval-mode": 1,
+    },
+    // never: tools run without asking. Anything other than Muse's asking modes is left out.
+    unattended: { "--approval-mode": unless("untrusted", "on-request") },
+  },
+};
+
+/** Muse's subcommands that run once and quit, with no session to resume (`muse resume` is not one). */
+const MUSE_COMMANDS = new Set(["exec", "config", "export", "trace", "model-profile", "skills", "voice", "plugins", "sandbox", "schema", "serve", "mxp", "attach", "acp", "session-message", "sessions", "mcp", "auth", "login", "logout", "usage", "init"]);
+// Muse accepts its options on either side of a subcommand. Skip their values
+// too: a model named `exec` is still an interactive launch.
+const MUSE_VALUE_FLAGS = new Set([
+  "--agents", "--provider", "--preset", "--model", "-c", "--config", "--contributor-mode", "--reasoning-effort", "--effort",
+  "--base-url", "--image", "--workspace", "--worktree-base", "--worktree-existing", "--approval-mode",
+]);
+function museOneShot(args) {
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "--") return false;
+    if (MUSE_VALUE_FLAGS.has(word)) { i++; continue; }
+    if (word.startsWith("-")) continue;
+    return MUSE_COMMANDS.has(word);
+  }
+  return false;
+}
+>>>>>>> theirs
 
 /** Copilot CLI's subcommands: each runs once and quits, with no session to resume. */
 const COPILOT_COMMANDS = new Set(["login", "logout", "help", "init", "config", "update", "version", "workflow", "sessions", "memories", "plugin", "mcp", "skill", "instruction", "lsp", "sandbox", "completion", "app"]);
@@ -491,14 +628,16 @@ export const endAction = (key, reason) => (AGENTS[key]?.end ?? claudeEnd)(reason
  */
 export function hookPayload(payload) {
   const p = payload && typeof payload === "object" ? payload : {};
-  const name = typeof p.hook_event_name === "string" ? p.hook_event_name : "";
-  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots : [];
+  const event = p.hook_event_name ?? p.hookEventName;
+  const name = typeof event === "string" ? event : "";
+  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots : Array.isArray(p.workspacePaths) ? p.workspacePaths : [];
+  const transcript = p.transcript_path ?? p.transcriptPath;
   return {
     event: name ? name[0].toUpperCase() + name.slice(1) : null,
-    session: p.session_id ?? p.conversation_id ?? null,
+    session: p.session_id ?? p.conversation_id ?? p.conversationId ?? null,
     cwd: p.cwd || roots[0] || null,
     reason: p.reason ?? null,
-    transcript: typeof p.transcript_path === "string" ? p.transcript_path : null,
+    transcript: typeof transcript === "string" ? transcript : null,
     argv: Array.isArray(p.argv) ? p.argv.map(String) : null,
     agent: payloadAgent(p),
   };
@@ -506,7 +645,8 @@ export function hookPayload(payload) {
 
 function payloadAgent(p) {
   // A Windows path (`C:\Users\me\.claude\projects\…`) is read like a POSIX one.
-  const path = String(p.transcript_path ?? "").replace(/\\/g, "/");
+  const path = String(p.transcript_path ?? p.transcriptPath ?? "").replace(/\\/g, "/");
+  if (path.includes("/.gemini/antigravity")) return "agy";
   if (path.includes("/.codex/")) return "codex";
   if (path.includes("/.omp/")) return "omp";
   if (path.includes("/.pi/")) return "pi";
@@ -955,6 +1095,8 @@ export function shouldResume(rec, { pid, since = null, shellPid, env = {} }) {
   if (rec.failed) return { go: false, why: "the last resume failed" };
   if (sameShell(rec, { pid, since })) return { go: false, why: "same shell as before" };
   // The engine found the folder missing or not the person's (vetRecord).
+  // Unknown (PowerShell didn't answer in time) is said, but not remembered as failed.
+  if (rec.cwdRefused && rec.cwdUnknown) return { go: false, why: "couldn't check in time whether its folder is yours", hint: true, retry: true };
   if (rec.cwdRefused) return { go: false, why: "its folder is missing or not yours", hint: true };
   const missing = unmet(rec, env);
   if (missing.length) return { go: false, why: `it was started with ${missing.join(", ")}`, hint: true };

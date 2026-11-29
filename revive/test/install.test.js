@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, symlinkSync, lstatSync, statSync, realpathSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { withHooks, hasHooks, withShellBlock, shellBlock, withCursorHooks, hasCursorHooks, withCopilotHooks, hasCopilotHooks, engineWord } from "../mods/revive/revive.mjs";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { withHooks, hasHooks, withShellBlock, shellBlock, withCursorHooks, hasCursorHooks, withCopilotHooks, hasCopilotHooks, withAgyHooks, hasAgyHooks, engineWord } from "../mods/revive/revive.mjs";
 import { POSIX_HARNESS } from "./helpers/platform.js";
 
 const ENGINE = resolve("mods/revive/revive.mjs");
@@ -19,6 +19,8 @@ const FAKE_HC = join(mkdtempSync(join(tmpdir(), "revive-hc-")), "hc");
 writeFileSync(FAKE_HC, `#!/bin/sh\ncase "$1" in ls) echo '{"terminals":[]}' ;; *) exit 1 ;; esac\n`);
 chmodSync(FAKE_HC, 0o755);
 process.env.REVIVE_HC = FAKE_HC;
+// Nor the real muse: an empty REVIVE_MUSE means no Muse. The Muse tests below bring their own.
+process.env.REVIVE_MUSE = "";
 delete process.env.HC_TERMINAL_SOCKET;
 
 test("hooks are added beside the person's own, once", () => {
@@ -382,7 +384,7 @@ const fakeCli = (dir, name) => {
 // A temporary home. `factory` and `cursor` make the agents' folders; `droid`
 // and `cursorAgent` put their CLIs on a PATH that has nothing else of the
 // machine's, so a real droid or cursor-agent can't leak in.
-const agentsHome = ({ factory = true, cursor = true, droid = factory, cursorAgent = cursor, copilot = false, copilotCli = copilot } = {}) => {
+const agentsHome = ({ factory = true, cursor = true, droid = factory, cursorAgent = cursor, copilot = false, copilotCli = copilot, agy = false } = {}) => {
   const home = mkdtempSync(join(tmpdir(), "revive-home-"));
   const bin = join(home, "bin");
   mkdirSync(join(home, ".claude"));
@@ -393,6 +395,7 @@ const agentsHome = ({ factory = true, cursor = true, droid = factory, cursorAgen
   if (cursorAgent) fakeCli(bin, "cursor-agent");
   if (copilot) mkdirSync(join(home, ".copilot"));
   if (copilotCli) fakeCli(bin, "copilot");
+  if (agy) fakeCli(bin, "agy");
   const env = { ...process.env, HOME: home, USERPROFILE: home, SHELL: "/bin/zsh", ZDOTDIR: home, PATH: [bin, "/usr/bin", "/bin"].join(delimiter) };
   delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME; delete env.COPILOT_HOME;
   const run = (...args) => execFileSync(process.execPath, [ENGINE, ...args], { encoding: "utf8", env });
@@ -599,4 +602,199 @@ test("--no-copilot leaves Copilot alone", () => {
   const skip = agentsHome({ factory: false, cursor: false, copilot: true });
   skip.run("install", "--no-shell", "--no-copilot");
   assert.ok(!existsSync(join(skip.home, ".copilot", "hooks")));
+});
+
+// ── Muse ────────────────────────────────────────────────────────────────────
+
+/**
+ * A fake `muse`: `plugins install` copies the bundle into a cache and
+ * `approve` trusts it, `inspect` answers like Muse 1.4.24, `remove` deletes it.
+ * Every call is logged.
+ */
+const fakeMuse = (home) => {
+  const dir = join(home, "fake-muse");
+  mkdirSync(dir, { recursive: true });
+  const cli = join(dir, "muse");
+  writeFileSync(cli, `#!/bin/sh
+d=${JSON.stringify(dir)}
+echo "$*" >> "$d/calls.log"
+[ "$1" = plugins ] || exit 2
+[ -f "$d/broken" ] && { echo "muse crashed" >&2; exit 3; }
+case "$2" in
+  install)
+    [ -f "$d/refuse-once" ] && { rm -f "$d/refuse-once"; echo "refused" >&2; exit 1; }
+    rm -rf "$d/cache"; cp -R "$3" "$d/cache"; rm -f "$d/trusted" ;;
+  approve) [ -d "$d/cache" ] && touch "$d/trusted" ;;
+  remove) [ -d "$d/cache" ] || exit 1; rm -rf "$d/cache" "$d/trusted" ;;
+  inspect)
+    [ -d "$d/cache" ] || { echo "plugin \\\`$3\\\` is not installed" >&2; exit 1; }
+    s=review_needed; [ -f "$d/trusted" ] && s=trusted_enabled
+    printf '%s\\t0\\tenabled=true\\nruntime-capability\\tplugin:%s:hook:revive-end\\tstatus=%s\\nruntime-capability\\tplugin:%s:hook:revive-start\\tstatus=%s\\n' "$3" "$3" "$s" "$3" "$s" ;;
+  *) exit 2 ;;
+esac
+`);
+  chmodSync(cli, 0o755);
+  const calls = () => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : []);
+  return { cli, calls, cache: join(dir, "cache") };
+};
+
+/**
+ * Runs the engine with a fake Muse, in a home of its own and with a bundle
+ * folder of its own: the tests never touch the mod's real muse-plugin.
+ */
+const museHome = ({ cli = true } = {}) => {
+  const { home } = bareHome();
+  const m = fakeMuse(home);
+  const bundle = join(home, "muse-plugin");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, REVIVE_MUSE_BUNDLE: bundle };
+  delete env.XDG_STATE_HOME;
+  if (cli) env.REVIVE_MUSE = m.cli;
+  const go = (...args) => execFileSync(process.execPath, [ENGINE, ...args], { encoding: "utf8", env });
+  // Install's warnings go to stderr.
+  const both = (...args) => { const r = spawnSync(process.execPath, [ENGINE, ...args], { encoding: "utf8", env }); return r.stdout + r.stderr; };
+  return { home, m, bundle, env, go, both, stamp: join(home, ".local", "state", "herdr-revive", "muse-plugin") };
+};
+const noInspect = (calls) => calls.filter((c) => !c.startsWith("plugins inspect"));
+
+test("Muse's plugin is installed from a bundle naming the engine, trusted once, and removed whole", POSIX_HARNESS, () => {
+  const { m, bundle, go, stamp } = museHome();
+  assert.match(go("install", "--no-shell", "--no-codex"), /muse-plugin[\s\S]*Muse loads the plugin/);
+  assert.deepEqual(noInspect(m.calls()), [`plugins install ${bundle} --scope user`, "plugins approve herdr-revive"]);
+  assert.equal(readFileSync(stamp, "utf8").trim(), bundle);
+  const manifest = JSON.parse(readFileSync(join(m.cache, ".muse-plugin", "plugin.json"), "utf8"));
+  assert.equal(manifest.name, "herdr-revive");
+  assert.deepEqual(manifest.when, { anyOf: [{ envPresent: "HC_TERMINAL_ID" }] });
+  assert.deepEqual(manifest.capabilities.hooks.map((h) => [h.event, h.command[1]]), [["SessionStart", "hooks/session_start.sh"], ["SessionEnd", "hooks/session_end.sh"]]);
+  for (const file of ["session_start.sh", "session_end.sh"]) {
+    const lines = readFileSync(join(m.cache, "hooks", file), "utf8").trim().split("\n");
+    // Muse's hooks get a reduced PATH: node by the path install ran with.
+    assert.equal(lines.find((l) => l.startsWith("node=")), `node=${process.execPath}`);
+    assert.equal(lines.pop(), `exec "$node" ${ENGINE} hook --agent muse`);
+  }
+  assert.equal(JSON.parse(go("doctor")).muse, true);
+  const before = m.calls().length;
+  assert.match(go("install", "--no-shell", "--no-codex"), /Nothing to change/);
+  assert.deepEqual(noInspect(m.calls().slice(before)), [], "installed and trusted: left as it is");
+  go("uninstall", "--no-shell");
+  assert.ok(!existsSync(m.cache));
+  assert.ok(m.calls().includes("plugins remove herdr-revive --delete-data"));
+  assert.ok(!existsSync(bundle), "the bundle goes too");
+  assert.ok(!existsSync(stamp));
+  assert.equal(JSON.parse(go("doctor")).muse, false);
+});
+
+test("a Muse plugin left untrusted is trusted again by install", POSIX_HARNESS, () => {
+  const { home, go } = museHome();
+  go("install", "--no-shell", "--no-codex");
+  rmSync(join(home, "fake-muse", "trusted"));
+  assert.equal(JSON.parse(go("doctor")).muse, false);
+  go("install", "--no-shell", "--no-codex");
+  assert.equal(JSON.parse(go("doctor")).muse, true);
+});
+
+test("a Muse plugin another checkout installed since is installed from this one again", POSIX_HARNESS, () => {
+  const { m, bundle, go, stamp } = museHome();
+  go("install", "--no-shell", "--no-codex");
+  writeFileSync(stamp, "/elsewhere/mods/revive/muse-plugin\n");
+  const before = m.calls().length;
+  go("install", "--no-shell", "--no-codex");
+  assert.deepEqual(noInspect(m.calls().slice(before)), ["plugins remove herdr-revive", `plugins install ${bundle} --scope user`, "plugins approve herdr-revive"]);
+  assert.equal(readFileSync(stamp, "utf8").trim(), bundle);
+});
+
+test("Muse in ~/.local/bin, off the app's PATH, is run by its path", POSIX_HARNESS, () => {
+  const { home, m, env, go } = museHome({ cli: false });
+  mkdirSync(join(home, ".local", "bin"), { recursive: true });
+  symlinkSync(m.cli, join(home, ".local", "bin", "muse"));
+  env.PATH = [dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter);
+  delete env.REVIVE_MUSE;
+  go("install", "--no-shell", "--no-codex");
+  assert.ok(existsSync(m.cache), "installed through ~/.local/bin/muse");
+  assert.equal(JSON.parse(go("doctor")).muse, true);
+});
+
+test("a failing `muse plugins inspect` is no 'not installed': install and uninstall leave things as they are", POSIX_HARNESS, () => {
+  const { home, m, bundle, go, both } = museHome();
+  go("install", "--no-shell", "--no-codex");
+  writeFileSync(join(home, "fake-muse", "broken"), "");
+  const before = m.calls().length;
+  assert.match(both("install", "--no-shell", "--no-codex"), /Couldn't install the Muse plugin: muse crashed/);
+  assert.match(both("uninstall", "--no-shell"), /Couldn't remove the Muse plugin: muse crashed/);
+  assert.deepEqual(noInspect(m.calls().slice(before)), []);
+  assert.ok(existsSync(bundle) && existsSync(m.cache));
+  assert.equal(JSON.parse(go("doctor")).muse, false);
+});
+
+test("a new Muse bundle that fails to install puts the old one back", POSIX_HARNESS, () => {
+  const { home, m, bundle, go, both } = museHome();
+  go("install", "--no-shell", "--no-codex");
+  // An older version's bundle is the one installed; the new one is refused once.
+  const old = (path) => writeFileSync(path, readFileSync(path, "utf8").replace(/"version": "[^"]*"/, '"version": "0.0.1"'));
+  old(join(bundle, ".muse-plugin", "plugin.json"));
+  old(join(m.cache, ".muse-plugin", "plugin.json"));
+  writeFileSync(join(home, "fake-muse", "refuse-once"), "");
+  assert.match(both("install", "--no-shell", "--no-codex"), /Couldn't install the Muse plugin: refused/);
+  assert.match(readFileSync(join(m.cache, ".muse-plugin", "plugin.json"), "utf8"), /"version": "0.0.1"/, "the old plugin is back in Muse");
+  assert.match(readFileSync(join(bundle, ".muse-plugin", "plugin.json"), "utf8"), /"version": "0.0.1"/, "and its files in the bundle");
+  assert.equal(JSON.parse(go("doctor")).muse, true);
+});
+
+test("--no-muse leaves Muse alone, and without Muse doctor doesn't ask for its plugin", POSIX_HARNESS, () => {
+  const { home } = bareHome();
+  const m = fakeMuse(home);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, REVIVE_MUSE: m.cli };
+  execFileSync(process.execPath, [ENGINE, "install", "--no-shell", "--no-codex", "--no-muse"], { encoding: "utf8", env });
+  assert.deepEqual(m.calls(), []);
+  delete env.REVIVE_MUSE;
+  env.PATH = ["/usr/bin", "/bin"].join(delimiter);
+  const doctor = JSON.parse(execFileSync(process.execPath, [ENGINE, "doctor"], { encoding: "utf8", env }));
+  assert.equal(doctor.muse, null);
+});
+
+// ── Antigravity CLI (agy) ───────────────────────────────────────────────────
+
+test("agy hooks add a revive group with SessionStart and Stop beside other groups, once, and remove it cleanly", () => {
+  const before = { herdr: { PreInvocation: [{ type: "command", command: "herdr agent-hook", timeout: 10 }] } };
+  const once = withAgyHooks(before);
+  assert.deepEqual(withAgyHooks(once), once, "installing again changes nothing");
+  assert.ok(hasAgyHooks(once));
+  assert.deepEqual(once.herdr, before.herdr);
+  assert.match(once.revive.SessionStart[0].command, /revive\.mjs.* hook --agent agy$/);
+  assert.equal(once.revive.SessionStart[0].timeout, 30);
+  assert.match(once.revive.Stop[0].command, /revive\.mjs.* hook --agent agy$/);
+  assert.equal(once.revive.Stop[0].timeout, 30);
+
+  // Outdated revive group is replaced cleanly.
+  const stale = structuredClone(once);
+  stale.revive.SessionStart[0].timeout = 5;
+  assert.equal(withAgyHooks(stale).revive.SessionStart[0].timeout, 30);
+
+  assert.deepEqual(withAgyHooks(once, { remove: true }), before);
+  assert.deepEqual(withAgyHooks(withAgyHooks({}), { remove: true }), {});
+  assert.ok(!hasAgyHooks({}));
+});
+
+test("agy hooks install into ~/.gemini/config/hooks.json, respect --no-agy, and require agy CLI", () => {
+  const { home, run, json } = agentsHome({ factory: false, cursor: false, agy: true });
+  run("install", "--no-shell");
+  const hooks = json(".gemini", "config", "hooks.json");
+  assert.ok(hasAgyHooks(hooks));
+  assert.equal(JSON.parse(run("doctor")).agy, true);
+  assert.match(run("install", "--no-shell"), /Nothing to change/);
+
+  run("uninstall");
+  assert.deepEqual(json(".gemini", "config", "hooks.json"), {});
+  assert.equal(JSON.parse(run("doctor")).agy, false);
+
+  // Skip via --no-agy.
+  const skip = agentsHome({ factory: false, cursor: false, agy: true });
+  skip.run("install", "--no-shell", "--no-agy");
+  assert.ok(!existsSync(join(skip.home, ".gemini", "config", "hooks.json")));
+
+  // Absent CLI (~/.gemini alone is IDE's).
+  const noCli = agentsHome({ factory: false, cursor: false, agy: false });
+  mkdirSync(join(noCli.home, ".gemini", "config"), { recursive: true });
+  noCli.run("install", "--no-shell");
+  assert.ok(!existsSync(join(noCli.home, ".gemini", "config", "hooks.json")));
+  assert.equal(JSON.parse(noCli.run("doctor")).agy, null);
 });
