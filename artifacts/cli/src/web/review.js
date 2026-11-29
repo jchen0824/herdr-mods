@@ -223,19 +223,20 @@ function placeComposer() {
 requestAnimationFrame(placeComposer);
 
 const SHOW_SAVED_AFTER_MS = 400;
-let outgoing = null;
+const outgoing = new Set();
 
-const beingSent = (b, c) => Boolean(outgoing && outgoing.toAgent && outgoing.board === b && outgoing.body === c.body && !c.sent_to_agent);
+const beingSent = (b, c) => !c.sent_to_agent && [...outgoing].some((o) => o.toAgent && o.board === b && o.body === c.body);
 
 async function send() {
   const sending = draft, body = (sending?.text || "").trim();
   if (!body) return;
   const b = sending.board;
   draft = null; renderComposer();
-  outgoing = { board: b, body, toAgent: sending.toAgent };
+  const mine = { board: b, body, toAgent: sending.toAgent };
+  outgoing.add(mine);
   say(sending.toAgent ? `Sending to ${agentName(b)}…` : "Saving…");
   // The comment is saved before it is delivered: show its thread while a slow delivery is still going.
-  const early = setTimeout(() => { if (outgoing) refresh(true); }, SHOW_SAVED_AFTER_MS);
+  const early = setTimeout(() => { if (outgoing.has(mine)) refresh(true); }, SHOW_SAVED_AFTER_MS);
   try {
     const made = await api(url(b, "/comments"), { body, version: b.version, anchor: { ...sending.anchor, page: b.page }, to_agent: sending.toAgent });
     selected = { board: b, id: made.comment.id };
@@ -243,7 +244,7 @@ async function send() {
     failed = made.delivered === false;
   } catch (e) { notice = `Not saved: ${e.message}`; failed = true; draft = sending; }
   clearTimeout(early);
-  outgoing = null;
+  outgoing.delete(mine);
   await refresh(true);
 }
 

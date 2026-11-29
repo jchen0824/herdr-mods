@@ -258,6 +258,10 @@ test("a comment on its way to a slow agent says it is being sent, not that it is
     const thread = page.locator(".thread", { hasText: "Slow delivery check" });
     await expect(thread).toContainText(`Sending to agent ${TERMINAL}…`);
     await expect(thread).not.toContainText("note");
+    await pinTarget(page, 0, "#buy");
+    await saveComment(page, "A quick note meanwhile", "Note");
+    await expect(page.locator(".thread", { hasText: "A quick note meanwhile" })).toContainText("note");
+    await expect(thread).toContainText(`Sending to agent ${TERMINAL}…`);
     await expect(page.locator("#foot")).toHaveText(`Sent to agent ${TERMINAL}.`, { timeout: 15000 });
     await expect(thread).not.toContainText("Sending");
   } finally { rmSync(slow, { force: true }); }
