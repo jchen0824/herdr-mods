@@ -107,9 +107,12 @@ export default class Artifacts extends View {
   saveReply(cx) {
     const body = this.reply.value().trim(), to = this.replyTo;
     if (!body || !to) return;
-    this.act(cx, "Replying", async () => {
-      await A.cli(A.commands.reply(to, body));
+    // A thread the agent already has gets the reply too, as the browser review page does.
+    const sent = Boolean(this.cur?.comments?.find((c) => c.id === to)?.sent_to_agent);
+    this.act(cx, sent ? "Replying and sending" : "Replying", async () => {
+      const notice = await A.reply(to, body, sent);
       this.reply.set_value(""); this.replyTo = null;
+      return notice;
     });
   }
 

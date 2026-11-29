@@ -51,6 +51,18 @@ export const commands = {
   },
 };
 
+/**
+ * Saves a reply. On a thread already sent to the agent, `send` then types the whole thread into the
+ * agent's terminal; its refusal comes back as an error notice, with the reply saved. Throws only
+ * when the reply itself fails.
+ */
+export async function reply(comment, body, sent, call = cli) {
+  await call(commands.reply(comment, body));
+  if (!sent) return { text: "Reply saved." };
+  try { await call(commands.send(comment)); } catch (e) { return { error: true, text: `Reply saved, not sent: ${e.message}` }; }
+  return { text: "Reply saved and sent to the agent." };
+}
+
 /** The browser review page for one artifact, or several side by side. */
 export function reviewUrl(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);

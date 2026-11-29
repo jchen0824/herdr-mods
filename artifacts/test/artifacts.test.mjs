@@ -129,6 +129,32 @@ test("errors: a missing binary, a failed command, output that isn't JSON", async
   assert.deepEqual(await A.cli(["list"]), []);
 });
 
+test("a reply on a sent thread goes to the agent; on an unsent one it stays a note", async () => {
+  replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_1"}}', stderr: "" });
+  assert.deepEqual(await A.reply("c_1", "Thanks", false), { text: "Reply saved." });
+  assert.deepEqual(calls, [["herdr-artifact", "reply", "c_1", "Thanks", "--author", "person", "--json"]]);
+
+  calls.length = 0;
+  replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_1"}}', stderr: "" },
+    { code: 0, stdout: '{"artifact":"p-1","comment":"c_1","terminal":"t7"}', stderr: "" });
+  assert.deepEqual(await A.reply("c_1", "Smaller", true), { text: "Reply saved and sent to the agent." });
+  assert.deepEqual(calls, [
+    ["herdr-artifact", "reply", "c_1", "Smaller", "--author", "person", "--json"],
+    ["herdr-artifact", "send", "c_1", "--json"],
+  ]);
+
+  // send refuses: the reply is saved and its reason is shown.
+  replies.push({ code: 0, stdout: '{"artifact":"p-1","comment":{"id":"c_1"}}', stderr: "" },
+    { code: 1, stdout: '{"error":"t7 is not running: the comment is saved, not sent"}', stderr: "" });
+  assert.deepEqual(await A.reply("c_1", "Again", true), { error: true, text: "Reply saved, not sent: t7 is not running: the comment is saved, not sent" });
+
+  // The reply itself fails: nothing is sent and the error is thrown.
+  calls.length = 0;
+  replies.push({ code: 1, stdout: '{"error":"no comment c_x"}', stderr: "" });
+  await assert.rejects(A.reply("c_x", "Hi", true), { message: "no comment c_x" });
+  assert.equal(calls.length, 1);
+});
+
 test("Review live starts the server when it isn't answering, then opens the page", async () => {
   let pings = 0;
   const get = async () => { pings += 1; if (pings < 3) throw new Error("refused"); return { status: 200 }; };

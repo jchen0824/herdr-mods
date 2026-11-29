@@ -68,8 +68,11 @@ its address. A publisher with no terminal is "a person".
 - Save note runs `comment <id> <body> --author person`. Save and send runs that, then
   `send <comment-id>`; when `send` fails (the terminal is gone or runs no agent) the notice says
   "Saved, not sent: <the CLI's reason>". Send to agent on a thread runs `send <comment-id>`.
-- Reply runs `reply <comment-id> <body> --author person`; Resolve and Reopen
-  run `resolve` and `reopen` with the comment id. Replies are not sent to the agent.
+- Reply runs `reply <comment-id> <body> --author person`. On a thread whose `sent_to_agent` is
+  true it then runs `send <comment-id>`, which types the whole thread into the agent's terminal,
+  as the browser review page does; if `send` refuses, the notice says "Reply saved, not sent:
+  <the CLI's reason>". On a thread never sent, the reply stays a saved note. Resolve and Reopen
+  run `resolve` and `reopen` with the comment id.
 - Every command adds `--json`; a `{"error": ...}` answer, a non-zero exit with text, or a program
   that can't start becomes the notice. One action runs at a time.
 - After each action, and whenever `~/.herdr/artifacts` changes (`watchFolder`), it runs `list` and,
@@ -93,7 +96,8 @@ its address. A publisher with no terminal is "a person".
 - `artifacts.js`: no UI. `cli(args)` runs `exec("herdr-artifact", [...args, "--json"])` and turns
   failures into errors with the text to show; `commands` builds each command line; `libraryRows`,
   `counts` and `artifactView` shape `list --json` and `show --json`; `anchorWords`, `authorName`,
-  `publisherName` and `ago` are the wording; `reviewUrl` and `openReview` are Review live.
+  `publisherName` and `ago` are the wording; `reply` saves a reply and sends it
+  on a sent thread; `reviewUrl` and `openReview` are Review live.
 - `demo.js`: four made-up artifacts in the CLI's JSON shapes, and two made-up agents.
 - `keys.json`: `cmd-shift-a` runs `mod.open:artifacts`.
 - Programs: `herdr-artifact`, `hc`, `sleep`, `open` or `xdg-open`.
@@ -118,9 +122,9 @@ its address. A publisher with no terminal is "a person".
 ## Done when
 
 - `herdr-app check ~/.config/herdr-app/mods/artifacts` passes and `herdr-app status` shows no errors.
-- `npm test` passes `artifacts/test/artifacts.test.mjs`: the shaping, every anchor and author
-  kind, the review address for one and several ids, every command line, and the errors for a
-  missing program and a failed command.
+- `npm test` passes `artifacts/test/artifacts.test.mjs`: the shaping, replies sent only on sent
+  threads, every anchor and author kind, the review address for one and several ids, every
+  command line, and the errors for a missing program and a failed command.
 - With `props: { demo: true }` the library shows four artifacts with two "open" badges and four
   status colours, and the Pricing page shows three threads, one resolved in v2, and three versions.
 - With no artifacts, the library shows how an agent publishes one. Without `herdr-artifact`, it

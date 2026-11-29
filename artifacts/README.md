@@ -40,7 +40,10 @@ Send to agent when it hasn't been sent. At the bottom, a comment on the whole ar
 as a note, or saved and sent. When the agent's terminal is gone or no longer runs an agent,
 `herdr-artifact send` refuses, and the mod shows its reason: the comment stays saved.
 
-Replies made here are saved in the thread only. They are not typed into the agent's terminal.
+A reply on a thread that was sent to the agent goes to the agent too, as it does from the browser
+review page: after saving it, the mod runs `herdr-artifact send`, which types the whole thread
+into the agent's terminal. If `send` refuses, the reply stays saved and the mod shows the reason. A
+reply on a thread that was never sent is saved as a note.
 
 ## What it does to your machine
 
