@@ -1,5 +1,8 @@
-# A release of herdr-artifact: push a tag herdr-artifact-v<version> that matches
-# artifacts/cli/Cargo.toml. Three builds: macOS Apple Silicon, and static (musl)
+# A release of herdr-artifact. Two ways to start one:
+#   - run this workflow by hand on main with "dry-run" off: it tags the commit
+#     herdr-artifact-v<version> itself, from artifacts/cli/Cargo.toml;
+#   - or push that tag.
+# Three builds: macOS Apple Silicon, and static (musl)
 # Linux x86_64 and aarch64. Each archive holds the binary; SHA256SUMS covers them all.
 name: release-artifact-cli
 
@@ -9,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: Build and upload workflow artifacts, but create no release
+        description: Build and upload workflow artifacts, but create no release. Turn off on main to tag and publish.
         type: boolean
         default: true
 
@@ -27,6 +30,8 @@ env:
   CRATE_DIR: artifacts/cli
   RUST_TOOLCHAIN: 1.90.0
   IS_TAG: ${{ github.ref_type == 'tag' }}
+  # A hand-started run that is to publish: it makes the tag, so it must be on main.
+  PUBLISH_BY_HAND: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry-run && github.ref_type != 'tag' }}
 
 jobs:
   version:
@@ -39,13 +44,22 @@ jobs:
         with:
           persist-credentials: false
       - id: read
-        name: Version matches the tag
+        name: Version matches the tag, or the tag is free
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$CRATE_DIR/Cargo.toml" | head -n 1)
           [ -n "$version" ] || { echo "no version in $CRATE_DIR/Cargo.toml"; exit 1; }
           if [ "$IS_TAG" = true ] && [ "$GITHUB_REF_NAME" != "$TAG_PREFIX$version" ]; then
             echo "tag $GITHUB_REF_NAME but $CRATE_DIR/Cargo.toml says $version"
             exit 1
+          fi
+          if [ "$PUBLISH_BY_HAND" = true ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "publish from main, not $GITHUB_REF_NAME"; exit 1; }
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_PREFIX$version" >/dev/null 2>&1; then
+              echo "tag $TAG_PREFIX$version already exists: raise the version in $CRATE_DIR/Cargo.toml first"
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -121,7 +135,9 @@ jobs:
 
   publish:
     needs: [version, checksums]
-    if: github.ref_type == 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.dry-run)
+    if: >-
+      (github.ref_type == 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.dry-run))
+      || (github.event_name == 'workflow_dispatch' && !inputs.dry-run && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -136,8 +152,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          if [ "$IS_TAG" = true ]; then
+            tag="$GITHUB_REF_NAME"; where="--verify-tag"
+          else
+            tag="$TAG_PREFIX$VERSION"; where="--target $GITHUB_SHA"
+          fi
+          # shellcheck disable=SC2086
+          gh release create "$tag" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
+            $where \
             --title "$PROGRAM $VERSION" \
             --notes "Install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/$CRATE_DIR/install.sh | sh"
