@@ -10,6 +10,7 @@ This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum
 
 - **OpenCode.** A TUI plugin (`mods/revive/opencode/revive.js`) records the session the TUI shows, and Revive resumes it with `opencode --session <id>`. `revive.mjs install` puts it in `~/.config/opencode/herdr-revive/` and names it in `cli.json` (and `tui.jsonc` for OpenCode 1.x). It has no fork. `--auto` is left out of automatic resumes.
 - **A hooks-off Codex is not adopted once a later session has started in its folder**: it may be its own `/new` or `/clear`, which its command line can't tell apart from the first.
+- **Muse's hook looks for its terminal only among this computer's**: a remote terminal with the same foreground pid is never given its session.
 - **Flag values with control characters are refused**, so a label can't carry escapes into the text a manual Resume pastes.
 - **The update check is off**: an upstream release would replace this copy, OpenCode and all.
 

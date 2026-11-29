@@ -323,6 +323,9 @@ async function hook(args = []) {
 async function terminalOfHook(table) {
   const byTarget = new Map();
   for (const t of await listTerminals()) {
+    // herdr-mods: another computer's terminal (`host/t1`) can't run this hook, and its
+    // pids mean nothing in this computer's process table.
+    if (typeof t.address !== "string" || t.address.includes("/")) continue;
     const target = t.foreground?.pid ?? t.pid;
     if (target && !byTarget.has(target)) byTarget.set(target, t);
   }

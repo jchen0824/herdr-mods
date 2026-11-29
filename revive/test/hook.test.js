@@ -33,7 +33,10 @@ const extra = state.extra ?? {};
 if (cmd === "ls") {
   console.log(JSON.stringify({ terminals: [...Object.keys(extra), "t1"].map((address) => ({ address })) }));
 } else if (cmd === "get" && extra[t]) {
-  console.log(JSON.stringify({ address: t, state: "live", labels: {}, ...extra[t] }));
+  // agentFg: a terminal whose foreground pid is the fake agent's (another computer's, say).
+  const { agentFg, ...rest } = extra[t];
+  const fg = agentFg ? { foreground: { pid: Number(process.env.FAKE_FG), argv: state.argv, cwd: "/w" } } : {};
+  console.log(JSON.stringify({ address: t, state: "live", labels: {}, ...rest, ...fg }));
 } else if (cmd === "get") {
   fs.appendFileSync(dir + "/gets.log", t + "\\n");
   const fg = state.fg ?? Number(process.env.FAKE_FG);
@@ -854,6 +857,15 @@ test("Muse's hook is recorded on the nearest terminal above it, not one listed f
   // t0's shell is this test process, an ancestor of every hook the test runs
   // (as a terminal is of a core started by hand inside it).
   state({ extra: { t0: { pid: process.pid, foreground: { pid: process.pid, argv: ["node"] } } } });
+  run(museFixture("session-start"), noTerminalId());
+  assert.equal(set(calls())["revive.session"], MUSE_ID);
+  assert.deepEqual([...new Set(targets())], ["t1"]);
+});
+
+test("Muse's hook skips a remote terminal listed first with the same foreground pid (herdr-mods)", POSIX_HARNESS, () => {
+  // A pid on another computer means nothing here: only this computer's terminals can run the hook.
+  const { run, calls, set, state, targets } = setup(muse);
+  state({ extra: { "box/t1": { pid: 4242, agentFg: true } } });
   run(museFixture("session-start"), noTerminalId());
   assert.equal(set(calls())["revive.session"], MUSE_ID);
   assert.deepEqual([...new Set(targets())], ["t1"]);

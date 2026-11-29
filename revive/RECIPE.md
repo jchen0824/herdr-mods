@@ -351,8 +351,8 @@ hooks run as children of the `muse-bin-<version>` process in the terminal's fore
 `muse` launcher execs it), with a reduced environment: no `HC_TERMINAL_ID` and no
 `HC_TERMINAL_SOCKET`, but `MUSE_SESSION_ID`, `MUSE_THREAD_ID` and the plugin's own variables.
 So the hook installed for Muse (`hook --agent muse`, and only that one) finds its terminal: the
-live one whose foreground pid is the nearest of all terminals' up the hook's ancestors, then
-checked by the same `hookOwner` walk. The plugin's `when` (`envPresent: HC_TERMINAL_ID`, judged
+live one whose foreground pid is the nearest of all terminals' up the hook's ancestors (**this
+copy:** this computer's only, never a remote `host/tN`), then checked by the same `hookOwner` walk. The plugin's `when` (`envPresent: HC_TERMINAL_ID`, judged
 in Muse's own environment, and only when Muse loads it) keeps it out of any session outside an
 hc terminal. It doesn't stop a hook that runs while the core is down. With no
 `HC_TERMINAL_SOCKET`, the hook sets it to the default core's socket
