@@ -16,6 +16,7 @@ export default class Artifacts extends View {
     this.list = null; this.loadError = null; this.missing = false;
     this.filter = this.demo ? "all" : "ready"; this.picked = [];
     this.cur = null; this.notice = null; this.busy = null;
+    this.looking = new A.Looking();
     this.replyTo = null; this.watching = false;
     this.size = { width: 1000, height: 700 };
     // Text states can't be made during render.
@@ -49,16 +50,21 @@ export default class Artifacts extends View {
 
   /** Reads the list, and the open artifact again so new versions and replies show. */
   reload(cx, open) {
+    if (open) this.looking.at(open);
     cx.spawn(async (cx) => {
-      const id = open ?? this.cur?.artifact.id;
+      const id = this.looking.id;
       try {
         this.list = this.demo ? Demo.list() : await A.cli(A.commands.list());
         this.loadError = null; this.missing = false;
-        if (id) this.cur = this.demo ? Demo.show(id) : await A.cli(A.commands.show(id));
+        if (id) {
+          const shown = this.demo ? Demo.show(id) : await A.cli(A.commands.show(id));
+          // The person may have gone back, or opened another artifact, while this was read.
+          if (this.looking.stillAt(id)) this.cur = shown;
+        }
       } catch (e) {
         this.missing = Boolean(e.missing);
-        if (id && this.list && !this.missing) { this.cur = null; this.notice = { error: true, text: e.message }; }
-        else this.loadError = e.message ?? String(e);
+        if (!id || !this.list || this.missing) this.loadError = e.message ?? String(e);
+        else if (this.looking.stillAt(id)) { this.cur = null; this.notice = { error: true, text: e.message }; }
       }
       cx.notify();
     });
@@ -82,7 +88,7 @@ export default class Artifacts extends View {
     this.reload(cx, id);
   }
 
-  back(cx) { this.cur = null; this.notice = null; this.replyTo = null; cx.notify(); }
+  back(cx) { this.looking.at(null); this.cur = null; this.notice = null; this.replyTo = null; cx.notify(); }
 
   review(ids, cx) {
     if (this.demo) { this.notice = { text: `Demo mode: would open ${A.reviewUrl(ids)}` }; cx.notify(); return; }

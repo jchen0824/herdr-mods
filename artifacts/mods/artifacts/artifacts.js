@@ -64,6 +64,13 @@ export async function reply(comment, body, sent, call = cli) {
 }
 
 /** The browser review page for one artifact, or several side by side. */
+/** Which artifact the person is looking at (null: the library). A slow answer for one they have left is dropped. */
+export class Looking {
+  constructor() { this.id = null; }
+  at(id) { this.id = id ?? null; }
+  stillAt(id) { return this.id === (id ?? null); }
+}
+
 export function reviewUrl(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (!list.length) throw new CliError("no artifact to review");

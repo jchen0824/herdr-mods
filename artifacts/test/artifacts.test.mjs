@@ -186,3 +186,14 @@ test("demo data has the CLI's shapes and shapes cleanly", () => {
   }
   assert.throws(() => Demo.show("nope"), /no artifact/);
 });
+
+test("an answer for an artifact the person has left is not shown", () => {
+  const looking = new A.Looking();
+  looking.at("pricing-1");
+  assert.equal(looking.stillAt("pricing-1"), true);
+  looking.at(null);
+  assert.equal(looking.stillAt("pricing-1"), false, "they went back to the library");
+  looking.at("copy-2");
+  assert.equal(looking.stillAt("pricing-1"), false, "they opened another artifact");
+  assert.equal(looking.stillAt("copy-2"), true);
+});
