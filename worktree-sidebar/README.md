@@ -4,6 +4,12 @@ Two replacements for the standard Spaces and Agents blocks. A linked Git worktre
 
 Expanded worktrees show the live agent title and icon when available. Unnamed shells display their tab position, such as **Shell 2**. Right-click a space and choose **New terminal** to start a plain shell there using the existing checkout.
 
+In the Agents panel, hover any agent row and click the **Rename** button (or double-click the row) to rename it via Herdr's prompt (`tab.rename` for single-agent tabs, `pane.rename` for split panes; submitting an empty name resets to automatic naming).
+
+### Auto-titles for Antigravity (`agy`) sessions
+
+Antigravity auto-generates conversation titles but does not emit OSC terminal titles. Copy `scripts/herdr-agy-auto-title.sh` to `~/.gemini/config/scripts/herdr-agy-auto-title.sh` (`chmod +x`) and register it in `~/.gemini/config/hooks.json` on `PostInvocation` and `Stop` to sync each `agy` session's title into its Herdr tab without overwriting manual renames.
+
 ## Install
 
 Copy all three folders under `mods/` into your Herdr app's `mods/` directory and run `herdr-app check` on each copied folder. In a personal layout, set the Spaces block's `content.mod` to `worktree-spaces` and the Agents block's `content.mod` to `worktree-agents`. Keep the existing block IDs. Built against Herdr 0.1.16.
