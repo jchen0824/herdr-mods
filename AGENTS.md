@@ -14,6 +14,7 @@ Mods for the [Herdr](https://herdr.dev) desktop app, published to the
 | `kube/` | `kube` | OpenLens-style Kubernetes panel and log viewer |
 | `topbar-actions/` | `topbar-actions` | Review and Kubernetes buttons in the tab bar |
 | `revive/` | `revive` | Resume agents lost to a reboot; dmazlum/herdr-revive plus OpenCode |
+| `artifacts/` | `artifacts` | What agents published with `herdr-artifact`: a library and comment inbox |
 
 A mod runs inside Herdr (gpui-kit JavaScript on QuickJS), not Node. Its API is
 Herdr's: read `~/.config/herdr-app/AGENTS.md`, `herdr.d.ts` and `gpui-kit.d.ts`
@@ -75,9 +76,12 @@ cd artifacts/cli/e2e && npm ci && npx playwright install chromium && npm test  #
   for any input: following logs never loses or repeats a line, paged reads return exactly the
   server's objects or an error, no secret value survives redaction, the YAML view reads back
   as the same object. A failure prints the smallest failing input and a seed to replay it.
-- `artifacts/cli/`: `herdr-artifact`, a Rust command-line program (not a mod, and not a gallery
-  entry yet). An agent publishes a file, or a dev server's page with `publish --url`, as an artifact
-  with versions, a status and comment threads, kept in `~/.herdr/artifacts`; `send` types a comment
+- `artifacts/`: the `artifacts` mod and, in `cli/`, the program it drives. The mod lists artifacts
+  and their threads and opens the browser review page; it reaches the store only through
+  `herdr-artifact ... --json` and renders no artifact itself. Its parts without UI (`artifacts.js`,
+  `demo.js`) are tested in `artifacts/test/` through kube's `herdr` stub.
+- `artifacts/cli/`: `herdr-artifact`, a Rust command-line program (not a mod). An agent publishes a
+  file, or a dev server's page with `publish --url`, as an artifact with versions, a status and comment threads, kept in `~/.herdr/artifacts`; `send` types a comment
   into the publishing agent's terminal through `hc`, and only when that terminal reports an agent
   status. `serve` is the review page in the browser (`server.rs`, `proxy.rs`, `http.rs`, `src/web/`),
   std only: the page and its API on one origin, artifacts on another, a proxy per dev server, on
