@@ -212,6 +212,23 @@ test("codex: a pending rollout in another folder or from long before doesn't hol
   assert.equal(findSession("codex", { dirs, cwd: CWD, startedMs: T0, argv: codexArgv("go") }), A);
 });
 
+test("codex: a rollout in the folder started after the start window finds nothing (herdr-mods)", () => {
+  // `/new` or `/clear` in the same process, minutes in: the command line still
+  // names the first conversation, which is no longer the one running. A later
+  // Codex in the same folder looks the same, so either way nothing is found.
+  const dirs = agentDirs({ HOME: home() });
+  rollout(dirs, { id: A, message: "go" });
+  const find = () => findSession("codex", { dirs, cwd: CWD, startedMs: T0, argv: codexArgv("go") });
+  assert.equal(find(), A);
+  rollout(dirs, { id: B, start: T0 + 10 * 60_000, message: "next task" });
+  assert.equal(find(), null);
+  // One started after the window in another folder is another process's.
+  const other = agentDirs({ HOME: home() });
+  rollout(other, { id: A, message: "go" });
+  rollout(other, { id: B, cwd: "/elsewhere", start: T0 + 10 * 60_000, message: "next task" });
+  assert.equal(findSession("codex", { dirs: other, cwd: CWD, startedMs: T0, argv: codexArgv("go") }), A);
+});
+
 test("codex: the older user_message event and CODEX_HOME", () => {
   const dirs = agentDirs({ HOME: home(), CODEX_HOME: join(home(), "codex-home") });
   rollout(dirs, { id: A, message: "go", old: true });

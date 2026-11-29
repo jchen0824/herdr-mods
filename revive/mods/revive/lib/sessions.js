@@ -112,8 +112,9 @@ const FINDERS = {
    * process, whose first message is that prompt (`codexPrompt`). A rollout
    * there that has no first message yet, or not even its session_meta, may be
    * this process's own while another's already matches: then it finds nothing
-   * until that one has written its message. Anything else finds nothing rather
-   * than guess. Checked by hand on Windows with codex 0.171.0.
+   * until that one has written its message. One started in the folder after
+   * that window may be this process's own `/new` or `/clear` (herdr-mods), so it
+   * finds nothing either. Anything else finds nothing rather than guess. Checked by hand on Windows with codex 0.171.0.
    */
   codex: ({ dirs, cwd, startedMs, argv }) => {
     if (!cwd || !Number.isFinite(startedMs)) return null;
@@ -124,6 +125,9 @@ const FINDERS = {
       const head = codexHead(file);
       if (head.id === null) return null;
       if (!validId(head.id) || !sameFolder(head.cwd, cwd)) continue;
+      // herdr-mods: one started in the folder after the window may be this process's own
+      // `/new` or `/clear`, which its command line still doesn't tell apart from the first.
+      if (head.at > startedMs + CODEX_START) return null;
       if (!(head.at >= startedMs - 1000 && head.at <= startedMs + CODEX_START)) continue;
       if (head.message === null) return null;
       if (head.message.trim() === prompt) found.add(head.id);

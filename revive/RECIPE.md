@@ -233,7 +233,7 @@ Labels are kept by herdr-core across its restarts and go away with the terminal.
 
 Anything that can talk to herdr-core can write them, so what is read back is checked
 again: the flags go through the agent's carry list, as on the way in; `revive.needs` keeps
-only names the agent declares; the folder must pass the check under *Rules*. Records from
+only names the agent declares; the folder must pass the check under *How it behaves*. Records from
 0.4.0 are read the same way: their `revive.env` (names and values) counts only by its
 names, as needs, and a `--session-dir` in their `revive.flags` counts as a need too.
 
@@ -295,7 +295,7 @@ can write, and they come back unattended after a reboot.
   settings, hooks, extensions or sessions from. Their values are never taken from a
   label: a label could name any folder, and a check of that folder proves nothing, since
   whoever writes labels can also put a matching file there. Only their names are
-  recorded (`revive.needs`; see *Config folders* under *Rules*).
+  recorded (`revive.needs`; see *Config folders* under *How it behaves*).
 
 A session started with one of these comes back without it; the person adds it again if
 they want it.
@@ -305,8 +305,11 @@ A running agent nobody recorded is found from its files: Claude Code by
 `~/.factory/sessions/<cwd, every non-alphanumeric a dash>/` written since the agent started;
 Cursor by the newest `<id>/` (folder or its `store.db`) in `~/.cursor/chats/<md5 of the
 cwd>/` written since then; Copilot CLI by the `~/.copilot/session-state/<id>/` that holds
-`inuse.<its pid>.lock`. Codex, pi, omp, OpenCode and Muse: not found (`muse sessions --json` lists no process ids). `adopt` records a Claude Code one
-from the same file (see *Rules*); the others are only shown.
+`inuse.<its pid>.lock`; Codex, when its first message is on its command line, by the one
+rollout in its folder started within two minutes of it whose first message is that one, and
+none if another in the folder started later (**this copy:** that may be its own `/new` or
+`/clear`). pi, omp, OpenCode and Muse: not found (`muse sessions --json` lists no process ids). `adopt` records a Claude Code one
+from the same file (see *How it behaves*); the others are only shown.
 
 Checked by hand with droid 1.1.0 and cursor-agent 2026.10.22 on macOS: Droid reports
 `droid` to Herdr; its SessionStart hook records the session and its flags; `droid --auto
