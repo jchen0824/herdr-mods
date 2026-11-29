@@ -110,7 +110,9 @@ export default class Artifacts extends View {
     if (!body || !id) return;
     this.act(cx, send ? "Sending" : "Saving", async () => {
       const made = await A.cli(A.commands.comment(id, body));
-      if (this.looking.stillAt(id)) this.draft.set_value("");
+      // Only the text that was saved is cleared: the person may have moved on or kept typing meanwhile.
+      if (!this.looking.stillAt(id)) this.drafts.forget(id, body);
+      else if (A.untouched(this.draft.value(), body)) this.draft.set_value("");
       if (!send) return { text: "Saved as a note." };
       try { await A.cli(A.commands.send(made.comment.id)); }
       catch (e) { return { error: true, text: `Saved, not sent: ${e.message}` }; }
@@ -125,7 +127,7 @@ export default class Artifacts extends View {
     const sent = Boolean(this.cur?.comments?.find((c) => c.id === to)?.sent_to_agent);
     this.act(cx, sent ? "Replying and sending" : "Replying", async () => {
       const notice = await A.reply(to, body, sent);
-      this.reply.set_value(""); this.replyTo = null;
+      if (this.replyTo === to && A.untouched(this.reply.value(), body)) { this.reply.set_value(""); this.replyTo = null; }
       return notice;
     });
   }

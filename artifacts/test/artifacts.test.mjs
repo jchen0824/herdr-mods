@@ -207,3 +207,15 @@ test("a draft stays with the artifact it was written for", () => {
   assert.equal(drafts.move("pricing-1", "copy-2", "  "), "Too long", "an emptied draft is forgotten");
   assert.equal(drafts.move("copy-2", "pricing-1", "Too long"), "");
 });
+
+test("a finished save clears only the text that was saved", () => {
+  assert.equal(A.untouched("Name the limit  ", "Name the limit"), true);
+  assert.equal(A.untouched("Name the limit, and the price", "Name the limit"), false, "they kept typing");
+  const drafts = new A.Drafts();
+  drafts.move("pricing-1", "copy-2", "Name the limit");
+  drafts.forget("pricing-1", "Name the limit");
+  assert.equal(drafts.move("copy-2", "pricing-1", ""), "", "the saved draft does not come back");
+  drafts.move("pricing-1", "copy-2", "Something newer");
+  drafts.forget("pricing-1", "Name the limit");
+  assert.equal(drafts.move("copy-2", "pricing-1", ""), "Something newer", "a newer draft is kept");
+});

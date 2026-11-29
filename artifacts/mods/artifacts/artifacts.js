@@ -79,7 +79,12 @@ export class Drafts {
     if (from) { if (text.trim()) this.kept.set(from, text); else this.kept.delete(from); }
     return (to && this.kept.get(to)) || "";
   }
+  /** Drops the kept text for an artifact once exactly that text has been saved. */
+  forget(id, saved) { if (untouched(this.kept.get(id) ?? "", saved)) this.kept.delete(id); }
 }
+
+/** True when an editor still holds exactly what was submitted, so clearing it loses nothing. */
+export const untouched = (now, submitted) => now.trim() === submitted;
 
 export function reviewUrl(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
