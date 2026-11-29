@@ -5,7 +5,7 @@
 // this mod never reads a token. Everything below main.js is pure and tested.
 import { View, div, image, svg } from "gpui-kit";
 import { HoverCard, h_flex, v_flex } from "gpui-base";
-import { exec, focused, theme, props, shared, setShared, appHome } from "herdr";
+import { checking, exec, focused, theme, props, shared, setShared, appHome } from "herdr";
 import { PROVIDERS } from "./providers/index.js";
 import { barModel, cardModel, chooseDensity, panelOnEnter, spendOnBarDefault, wanted } from "./lib/view.js";
 import { effectivePrefs, inPanel, isOnBar, isShown, spendOnBar, toggleFolded, toggleOnBar, togglePanel, toggleProvider, toggleShowBars, toggleShowResetTime, toggleSpendOnBar, toggleWindow } from "./lib/prefs.js";
@@ -82,13 +82,16 @@ export default class UsageLimits extends View {
     this.foldedHere = new Set(); // providers folded by a click since the panel opened: their rows' space is kept
     this.sessionWas = this.sessionWanted(this.prefs());
     this.seenRefresh = shared(KEY_REFRESH) ?? 0;
-    this.tick(cx, true);
-    cx.timer.every(60 * 1000, (cx) => this.tick(cx, false));
+    if (!checking()) {
+      this.tick(cx, true);
+      cx.timer.every(60 * 1000, (cx) => this.tick(cx, false));
+    }
   }
 
   // Fetch whatever is due and wanted, then redraw (countdowns and pace move every minute).
   // A provider on neither the bar nor the panel isn't fetched; its last state is kept.
   tick(cx, force) {
+    if (checking()) return;
     const st = states();
     const prefs = this.prefs();
     for (const p of PROVIDERS) {
@@ -101,7 +104,7 @@ export default class UsageLimits extends View {
   }
 
   fetch(p, cx) {
-    if (this.busy[p.id]) return;
+    if (checking() || this.busy[p.id]) return;
     this.busy[p.id] = true;
     this.lastFetch[p.id] = now();
     cx.spawn(async (cx) => {
@@ -145,6 +148,7 @@ export default class UsageLimits extends View {
   // Terminal → its agent's process → that process's session. Any step failing means
   // no block at all: another session's numbers would be worse than none.
   readSession(cx) {
+    if (checking()) return;
     if (!this.sessionWanted(this.prefs())) {
       this.session = null;
       this.sessionChoices = null;
@@ -570,7 +574,7 @@ export default class UsageLimits extends View {
           return this.check(`s-${row}`, isOnBar(prefs, row), [div().text_color(t.foreground).child(name)],
             () => save(toggleOnBar(this.prefs(), row)), t);
         })))
-      .child(div().text_size(10.5).text_color(t.dim).child("Data: claude, codex, opencode and pi from their session logs; DeepSeek's balance from its API."));
+      .child(div().text_size(10.5).text_color(t.dim).child("Data: claude, codex, agy, opencode and pi from their CLIs/logs; DeepSeek's balance from its API."));
   }
 
   render(cx) {
