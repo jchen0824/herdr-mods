@@ -224,6 +224,8 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
+    const allTabCounts = new Map();
+    for (const a of list) allTabCounts.set(a.tab, (allTabCounts.get(a.tab) ?? 0) + 1);
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.migratePins(all);
@@ -320,7 +322,7 @@ export default class Agents extends View {
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
       const renameAgent = (cx) => {
-        const many = tabCounts.get(a.tab) > 1;
+        const many = allTabCounts.get(a.tab) > 1;
         run(many ? "pane.rename" : "tab.rename", many ? { pane: a.pane } : { id: a.tab });
         this.hovered = null;
         cx.notify();

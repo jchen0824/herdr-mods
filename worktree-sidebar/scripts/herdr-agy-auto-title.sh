@@ -23,9 +23,10 @@ term=$("$HC" get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
 
 export CONV_JSON="$conv"
 export TERM_JSON="$term"
+export HERDR_BIN="$HERDR"
 
-payload=$(python3 - <<'PY'
-import json, os, re
+python3 - <<'PY'
+import json, os, re, subprocess
 
 try:
     conv = json.loads(os.environ["CONV_JSON"])
@@ -67,15 +68,19 @@ is_default = (
 if not is_default or cur_name == raw:
     raise SystemExit(0)
 
+payload = json.dumps({"id": tab_id, "name": raw}, ensure_ascii=False)
+res = subprocess.run(
+    [os.environ["HERDR_BIN"], "do", "tab.rename", payload],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    check=False,
+)
+if res.returncode != 0:
+    raise SystemExit(0)
+
 try:
     with open(marker, "w", encoding="utf-8") as f:
         f.write(raw)
 except OSError:
     pass
-
-print(json.dumps({"id": tab_id, "name": raw}, ensure_ascii=False))
 PY
-)
-
-[ -n "$payload" ] || exit 0
-"$HERDR" do tab.rename "$payload" >/dev/null 2>&1 || true
