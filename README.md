@@ -9,6 +9,7 @@ Mods for the [Herdr](https://herdr.dev) desktop app. Each folder is one mod, wit
 | [revive](revive) | Brings back the agent a Herdr terminal lost to a reboot or core restart, with its session; adds OpenCode to [dmazlum/herdr-revive](https://github.com/dmazlum/herdr-revive) (MIT). |
 | [artifacts](artifacts) | A library and inbox for what agents publish with `herdr-artifact`: statuses, versions, comment threads, send to agent, and the browser review page. |
 | [sessions](sessions) | Search and reopen Claude Code, Codex, Kiro and OpenCode sessions, with folder grouping and per-machine exclusions. |
+| [usage-limits](usage-limits) | Status-bar strip and hover panel for Claude Code, Codex, Google AI (`agy`), OpenCode, DeepSeek, and Pi usage limits and spend. |
 | [worktree-sidebar](worktree-sidebar) | Expand tabs in linked worktrees and fold the Agents list by space. |
 
 ![kube](kube/preview.png)
