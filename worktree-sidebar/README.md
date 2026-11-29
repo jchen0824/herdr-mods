@@ -8,7 +8,13 @@ In the Agents panel, hover any agent row and click the **Rename** button (or dou
 
 ### Auto-titles for Antigravity (`agy`) sessions
 
-Antigravity auto-generates conversation titles but does not emit OSC terminal titles. Copy `scripts/herdr-agy-auto-title.sh` to `~/.gemini/config/scripts/herdr-agy-auto-title.sh` (`chmod +x`) and register it in `~/.gemini/config/hooks.json` on `PostInvocation` and `Stop` to sync each `agy` session's title into its Herdr tab without overwriting manual renames.
+Antigravity auto-generates conversation titles but does not emit OSC terminal titles. Run the installer once per machine that uses `agy`:
+
+```sh
+sh worktree-sidebar/scripts/install-agy-hook.sh
+```
+
+It installs `herdr-agy-auto-title.sh` to `~/.gemini/config/scripts/herdr-auto-title.sh` and merges `herdr-auto-title` (`PostInvocation` and `Stop`) into `~/.gemini/config/hooks.json` without overwriting existing hooks or manual tab renames.
 
 ## Install
 
