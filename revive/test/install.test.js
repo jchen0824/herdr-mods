@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, symlinkSync, lstatSync, statSync, realpathSync, copyFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readlinkSync, existsSync, mkdirSync, chmodSync, symlinkSync, lstatSync, statSync, realpathSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { withHooks, hasHooks, withShellBlock, shellBlock, withCursorHooks, hasCursorHooks, withCopilotHooks, hasCopilotHooks, withAgyHooks, hasAgyHooks, engineWord } from "../mods/revive/revive.mjs";
 import { POSIX_HARNESS } from "./helpers/platform.js";
 
@@ -347,6 +347,40 @@ test("omp's extension is linked into ~/.omp/agent/extensions, and only that link
   run("install", "--no-shell", "--no-codex", "--no-omp");
   assert.ok(!existsSync(link));
 });
+
+for (const key of ["pi", "omp"]) {
+  for (const relativeLink of [false, true]) {
+    test(`${key}'s dangling ${relativeLink ? "relative" : "absolute"} extension link is preserved with recovery instructions`, POSIX_HARNESS, () => {
+      const { home, run } = bareHome();
+      const dir = join(home, `.${key}`, "agent", "extensions");
+      mkdirSync(dir, { recursive: true });
+      const link = join(dir, "herdr-revive.ts");
+      // Even a destination shaped like an old Revive checkout isn't ownership
+      // evidence once its contents are gone. Unrelated links must survive too.
+      const missing = relativeLink ? join(home, "another tool", "extension.ts") : join(home, "old checkout", "mods", "revive", key, "revive.ts");
+      const destination = relativeLink ? relative(dir, missing) : missing;
+      symlinkSync(destination, link);
+      const before = lstatSync(link);
+      const env = { ...process.env, HOME: home, USERPROFILE: home, SHELL: "/bin/bash", REVIVE_PLATFORM: "darwin" };
+      delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME; delete env.ZDOTDIR;
+      const r = spawnSync(process.execPath, [ENGINE, "install", "--bash", "--no-codex"], { encoding: "utf8", env });
+      assert.equal(r.status, 0);
+      assert.ok(r.stderr.includes(`${link} is a dangling symlink to ${JSON.stringify(destination)}`));
+      assert.match(r.stderr, /can't verify that it owns this .* extension link and won't replace it/);
+      assert.match(r.stderr, /Check its destination; if it is a stale Revive link, remove only this symlink and run revive\.mjs install again/);
+      assert.equal(readlinkSync(link), destination);
+      assert.equal(lstatSync(link).ino, before.ino, "the link wasn't replaced");
+      assert.ok(!existsSync(missing), "the destination wasn't created");
+      assert.ok(readFileSync(join(home, ".bash_profile"), "utf8").includes("herdr-revive"), "the rest is still installed");
+      assert.equal(JSON.parse(run("doctor"))[key], false);
+      // Following the diagnostic, after checking ownership, unblocks install.
+      rmSync(link);
+      assert.match(run("install", "--no-shell", "--no-codex"), /herdr-revive\.ts/);
+      assert.equal(realpathSync(link), realpathSync(`mods/revive/${key}/revive.ts`));
+      assert.equal(JSON.parse(run("doctor"))[key], true);
+    });
+  }
+}
 
 test("a pi extension placed by something else is left alone", POSIX_HARNESS, () => {
   const { home, run } = bareHome();
