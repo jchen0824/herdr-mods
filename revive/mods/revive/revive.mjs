@@ -26,7 +26,7 @@
 // Hooks never fail an agent: every error is swallowed and the exit code is 0.
 
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync, copyFileSync, mkdirSync, renameSync, realpathSync, rmSync, statSync, lstatSync, symlinkSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync, copyFileSync, mkdirSync, renameSync, realpathSync, readlinkSync, rmSync, statSync, lstatSync, symlinkSync, chmodSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
@@ -1711,7 +1711,13 @@ function linkExtension(key, remove, win = IS_WIN) {
     return true;
   }
   if (isExtension(key, target)) return false;
-  if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${target} is not Revive's ${AGENTS[key].name} extension; Revive won't replace it.`);
+  const existing = lstatSync(target, { throwIfNoEntry: false });
+  // A missing destination has no marker to establish ownership. Even a path
+  // that looks like Revive's may belong to another tool: leave the link intact.
+  if (existing?.isSymbolicLink() && !existsSync(target)) {
+    throw new Error(`${target} is a dangling symlink to ${JSON.stringify(readlinkSync(target))}; Revive can't verify that it owns this ${AGENTS[key].name} extension link and won't replace it. Check its destination; if it is a stale Revive link, remove only this symlink and run revive.mjs install again.`);
+  }
+  if (existing) throw new Error(`${target} is not Revive's ${AGENTS[key].name} extension; Revive won't replace it.`);
   mkdirSync(dirname(target), { recursive: true });
   // Windows makes links only for administrators (or in Developer Mode): there,
   // a one-line file that loads the mod's extension stands in for the link.
