@@ -266,3 +266,45 @@ test("a comment on its way to a slow agent says it is being sent, not that it is
     await expect(thread).not.toContainText("Sending");
   } finally { rmSync(slow, { force: true }); }
 });
+
+test("the list page names every artifact and opens one for review", async ({ page }) => {
+  await page.goto(review);
+  const rows = page.locator("#list .item");
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator("#count")).toHaveText("2 artifacts");
+  const file = page.locator(`.item[data-id="${fileId}"]`);
+  await expect(file.locator(".title")).toContainText("Pricing file");
+  await expect(file.locator(".by")).toHaveText(`Agent ${TERMINAL}`);
+  await page.locator("#search").fill("live app");
+  await expect(rows).toHaveCount(1);
+  await page.locator("#search").fill("");
+  await file.locator("a.open").click();
+  await expect(page).toHaveURL(`${review}/review/${fileId}`);
+});
+
+test("ticking two artifacts on the list page offers them side by side", async ({ page }) => {
+  await page.goto(review);
+  await expect(page.locator("#chosen")).toBeHidden();
+  for (const id of [fileId, liveId]) await page.locator(`.item[data-id="${id}"] input`).check();
+  await expect(page.locator("#chosen-count")).toHaveText("2 selected");
+  const tick = page.locator(`.item[data-id="${fileId}"] input`);
+  await tick.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#chosen-count")).toHaveText("1 selected");
+  await expect(tick).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#chosen-count")).toHaveText("2 selected");
+  await page.getByRole("link", { name: "Review side by side" }).click();
+  await expect(page.locator(".board iframe")).toHaveCount(2);
+});
+
+test("the list page explains publishing when nothing is published, and drops ticking on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(review);
+  await expect(page.locator("#list .item")).toHaveCount(2);
+  await expect(page.locator(".pick").first()).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.route("**/api/artifacts", (route) => route.fulfill({ json: [] }));
+  await expect(page.locator("#empty")).toContainText("herdr-artifact publish --url");
+  await expect(page.locator("#list")).toBeHidden();
+});

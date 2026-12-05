@@ -251,7 +251,9 @@ fn route(request: &Request, site: &Arc<Site>) -> Response {
     let result = Store::open().map_err(Refusal::from).and_then(|store| {
         let now = time::now();
         match (request.method.as_str(), segments.as_slice()) {
-            ("GET", []) => index(&store),
+            ("GET", []) => Ok(reply(Code::Ok, HTML, include_str!("web/list.html"))),
+            ("GET", ["__herdr", "list.js"]) => Ok(reply(Code::Ok, JAVASCRIPT, include_str!("web/list.js"))),
+            ("GET", ["__herdr", "list.css"]) => Ok(reply(Code::Ok, CSS, include_str!("web/list.css"))),
             ("GET", ["review", _]) => Ok(reply(Code::Ok, HTML, include_str!("web/review.html"))),
             ("GET", ["__herdr", "review.js"]) => Ok(reply(Code::Ok, JAVASCRIPT, include_str!("web/review.js"))),
             ("GET", ["__herdr", "review.css"]) => Ok(reply(Code::Ok, CSS, include_str!("web/review.css"))),
@@ -296,23 +298,6 @@ fn content_route(request: &Request, reach: &Reach) -> Response {
         _ => Err(Refusal::NotFound),
     };
     result.unwrap_or_else(|_| refuse(Code::NotFound, "not found"))
-}
-
-fn index(store: &Store) -> Result<Response, Refusal> {
-    let list = ops::list(store, None)?.json;
-    let mut html = String::from(
-        "<!doctype html><meta charset=utf-8><title>Artifacts</title><body style=\"font:14px system-ui;padding:32px\"><h1>Artifacts</h1><ul>",
-    );
-    for a in list.as_array().into_iter().flatten() {
-        let (id, title) = (a["id"].as_str().unwrap_or_default(), http::escape(a["title"].as_str().unwrap_or_default()));
-        html.push_str(&format!(
-            "<li><a href=\"/review/{id}\">{title}</a> v{} · {}</li>",
-            a["version"],
-            a["status"].as_str().unwrap_or_default()
-        ));
-    }
-    html.push_str("</ul></body>");
-    Ok(reply(Code::Ok, HTML, html))
 }
 
 fn state(store: &Store, id: &ArtifactId, site: &Arc<Site>, name: &str) -> Result<Response, Refusal> {

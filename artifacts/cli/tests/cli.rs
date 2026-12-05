@@ -339,6 +339,9 @@ fn the_review_server_serves_the_page_takes_element_comments_and_refuses_stranger
     };
 
     assert!(get(&format!("/review/{id}")).1.contains("/__herdr/review.js"));
+    assert!(get("/").1.contains("/__herdr/list.js"));
+    assert_eq!(get("/__herdr/list.js").0, 200);
+    assert_eq!(get("/__herdr/list.css").0, 200);
     let state = server.state(&id);
     assert_eq!(state["agent"], json!({ "terminal": "t7", "state": "agent", "status": "working" }));
     assert_eq!(get("/api/artifacts").1.matches(&id).count(), 1, "the list names it");

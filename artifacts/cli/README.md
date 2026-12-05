@@ -83,7 +83,7 @@ herdr-artifact serve [--port 7501] [--host NAME]
 
 | Address | Shows |
 |---|---|
-| `/` | every artifact |
+| `/` | every artifact, newest first, with a search box; tick several to open them side by side |
 | `/review/<id>` | one artifact, filling the window, with its comments in a drawer |
 | `/review/<id>,<id>` | several artifacts side by side, with the drawer grouped by artifact |
 
