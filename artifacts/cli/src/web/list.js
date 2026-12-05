@@ -66,6 +66,12 @@ function row(a) {
         h("time", { class: "when", datetime: a.updated }, ago(a.updated)))));
 }
 
+function focusedControl() {
+  const active = document.activeElement;
+  const item = active?.closest?.("#list .item");
+  return item ? { id: item.dataset.id, control: active.localName } : null;
+}
+
 function render() {
   const needle = $("search").value.trim().toLowerCase();
   const shown = artifacts.filter((a) => matches(a, needle));
@@ -78,7 +84,9 @@ function render() {
   $("empty").hidden = !empty;
   $("head").hidden = $("list").hidden = empty;
   $("count").textContent = plural(artifacts.length, "artifact");
+  const focused = focusedControl();
   $("list").replaceChildren(...(shown.length ? shown.map(row) : [h("li", { class: "none" }, "Nothing matches that search.")]));
+  if (focused) $("list").querySelector(`.item[data-id="${CSS.escape(focused.id)}"] ${focused.control}`)?.focus();
 
   $("chosen").hidden = ids.length === 0;
   $("chosen-count").textContent = `${ids.length} selected`;

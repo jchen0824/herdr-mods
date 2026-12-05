@@ -287,6 +287,13 @@ test("ticking two artifacts on the list page offers them side by side", async ({
   await expect(page.locator("#chosen")).toBeHidden();
   for (const id of [fileId, liveId]) await page.locator(`.item[data-id="${id}"] input`).check();
   await expect(page.locator("#chosen-count")).toHaveText("2 selected");
+  const tick = page.locator(`.item[data-id="${fileId}"] input`);
+  await tick.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#chosen-count")).toHaveText("1 selected");
+  await expect(tick).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#chosen-count")).toHaveText("2 selected");
   await page.getByRole("link", { name: "Review side by side" }).click();
   await expect(page.locator(".board iframe")).toHaveCount(2);
 });
