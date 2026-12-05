@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifacts</title>
+<link rel="stylesheet" href="/__herdr/list.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand"><span class="mark" aria-hidden="true"></span>Herdr Artifacts</span>
+  <span id="host" class="mono"></span>
+</header>
+<main>
+  <div id="head">
+    <div>
+      <h1>Artifacts</h1>
+      <p id="count"></p>
+    </div>
+    <input id="search" type="search" placeholder="Search title or source" aria-label="Search artifacts">
+  </div>
+  <ul id="list"></ul>
+  <section id="empty" hidden>
+    <span class="mark hollow" aria-hidden="true"></span>
+    <h1>Nothing to review yet</h1>
+    <p>Agents publish what they make here. You open it, pin comments on it, and the comments go back to the agent. This page fills in by itself.</p>
+    <div class="ways">
+      <div class="way"><b>A file</b><code>herdr-artifact publish mockups/settings.html</code><span>HTML, Markdown, images, SVG, PDF or code.</span></div>
+      <div class="way"><b>A page on a dev server</b><code>herdr-artifact publish --url http://localhost:5173</code><span>Shown live, with hot reload.</span></div>
+    </div>
+    <p>Agents learn the commands from <code>herdr-artifact --skill</code></p>
+  </section>
+  <p id="problem" role="status" hidden></p>
+</main>
+<div id="chosen" hidden>
+  <b id="chosen-count"></b>
+  <button id="clear" type="button">Clear</button>
+  <a id="open" class="go"></a>
+</div>
+<script src="/__herdr/list.js"></script>
+</body>
+</html>
