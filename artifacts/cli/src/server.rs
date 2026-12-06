@@ -102,6 +102,11 @@ struct StatusBody {
     status: Status,
 }
 
+#[derive(Deserialize)]
+struct AgentBody {
+    terminal: String,
+}
+
 impl Reach {
     pub fn name_for(&self, host: &str, port: u16) -> Option<&str> {
         let (name, given) = host.rsplit_once(':')?;
@@ -260,6 +265,7 @@ fn route(request: &Request, site: &Arc<Site>) -> Response {
             ("GET", ["favicon.ico"]) => Ok(reply(Code::Ok, SVG, EMPTY_SVG)),
             ("GET", ["api", "ping"]) => Ok(json_reply(&json!({ "ok": true, "name": "herdr-artifact" }))),
             ("GET", ["api", "artifacts"]) => Ok(json_reply(&ops::list(&store, None)?.json)),
+            ("GET", ["api", "agents"]) => running_agents(),
             ("GET", ["api", "artifacts", id]) => state(&store, &artifact_id(id)?, site, name),
             ("POST", ["api", "artifacts", id, "comments"]) => {
                 new_comment(&store, artifact_id(id)?, &request.body, &now)
@@ -268,6 +274,7 @@ fn route(request: &Request, site: &Arc<Site>) -> Response {
                 change_comment(&store, &artifact_id(id)?, comment, &request.body, &now)
             }
             ("POST", ["api", "artifacts", id, "status"]) => set_status(&store, &artifact_id(id)?, &request.body, &now),
+            ("POST", ["api", "artifacts", id, "agent"]) => assign(&store, &artifact_id(id)?, &request.body),
             _ => Err(Refusal::NotFound),
         }
     });
@@ -313,7 +320,7 @@ fn state(store: &Store, id: &ArtifactId, site: &Arc<Site>, name: &str) -> Result
     } else {
         json!({ "origin": format!("http://{name}:{}", site.reach.content) })
     };
-    shown["agent"] = match artifact.first_publisher {
+    shown["agent"] = match artifact.recipient().map(str::to_owned) {
         Some(terminal) => {
             let state = agent::status(&terminal);
             serde_json::to_value(AgentView { terminal, state }).map_err(|e| e.to_string())?
@@ -448,6 +455,19 @@ fn change_comment(
 fn set_status(store: &Store, id: &ArtifactId, body: &[u8], now: &str) -> Result<Response, Refusal> {
     let StatusBody { status } = parse(body)?;
     Ok(json_reply(&ops::set_status(store, id, status, now)?.json))
+}
+
+fn running_agents() -> Result<Response, Refusal> {
+    let agents = agent::running()?;
+    Ok(json_reply(&serde_json::to_value(agents).map_err(|e| e.to_string())?))
+}
+
+fn assign(store: &Store, id: &ArtifactId, body: &[u8]) -> Result<Response, Refusal> {
+    let AgentBody { terminal } = parse(body)?;
+    if !store.exists(id) {
+        return Err(Refusal::NotFound);
+    }
+    Ok(json_reply(&ops::assign(store, id, ops::Assignment::Terminal(terminal))?.json))
 }
 
 #[cfg(test)]

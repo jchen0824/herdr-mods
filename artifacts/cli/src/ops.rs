@@ -20,6 +20,11 @@ pub struct NewComment {
     pub draft: Draft,
 }
 
+pub enum Assignment {
+    Terminal(String),
+    Publisher,
+}
+
 pub fn this_terminal() -> Option<String> {
     std::env::var("HC_TERMINAL_ID").ok().filter(|t| !t.is_empty())
 }
@@ -151,7 +156,17 @@ pub fn list(store: &Store, status: Option<Status>) -> Result<Out, String> {
         "no artifacts".to_owned()
     } else {
         rows.iter()
-            .map(|(a, open)| format!("{}  v{}  {}  {} open  {}", a.id, a.latest(), name(a.status), open, a.title))
+            .map(|(a, open)| {
+                format!(
+                    "{}  v{}  {}  {} open  to {}  {}",
+                    a.id,
+                    a.latest(),
+                    name(a.status),
+                    open,
+                    recipient_text(a),
+                    a.title
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -159,8 +174,8 @@ pub fn list(store: &Store, status: Option<Status>) -> Result<Out, String> {
         .iter()
         .map(|(a, open)| {
             json!({ "id": a.id, "title": a.title, "kind": a.kind, "status": a.status, "version": a.latest(),
-                    "updated": a.updated, "first_publisher": a.first_publisher, "source": a.source,
-                    "open_comments": open })
+                    "updated": a.updated, "first_publisher": a.first_publisher, "recipient": a.recipient(),
+                    "source": a.source, "open_comments": open })
         })
         .collect();
     Ok(Out { text, json })
@@ -170,12 +185,13 @@ pub fn show(store: &Store, id: &ArtifactId) -> Result<Out, String> {
     let artifact = store.artifact(id)?;
     let comments = store.comments(id)?;
     let mut text = format!(
-        "{} ({})  {}  v{}\nsource: {}",
+        "{} ({})  {}  v{}\nsource: {}\ncomments go to: {}",
         artifact.title,
         artifact.id,
         name(artifact.status),
         artifact.latest(),
-        artifact.source
+        artifact.source,
+        recipient_text(&artifact)
     );
     for v in &artifact.versions {
         text.push_str(&format!("\nv{}  {}  {}", v.n, v.at, v.note.as_deref().unwrap_or("")));
@@ -183,8 +199,15 @@ pub fn show(store: &Store, id: &ArtifactId) -> Result<Out, String> {
     for c in &comments.comments {
         text.push_str(&format!("\n{}", thread(c)));
     }
-    Ok(Out { text, json: json!({ "artifact": artifact, "comments": comments.comments }) })
+    let recipient = artifact.recipient().map(str::to_owned);
+    Ok(Out { text, json: json!({ "artifact": artifact, "recipient": recipient, "comments": comments.comments }) })
 }
+
+fn recipient_text(artifact: &Artifact) -> &str {
+    artifact.recipient().unwrap_or(NOBODY)
+}
+
+const NOBODY: &str = "nobody";
 
 fn thread(c: &Comment) -> String {
     let state = match (c.open, c.resolved_in) {
@@ -277,10 +300,9 @@ pub fn send_and_request_changes(store: &Store, comment: &str, now: &str) -> Resu
         .into_iter()
         .find(|c| c.id == comment)
         .ok_or_else(|| format!("no comment {comment} on {id}"))?;
-    let terminal = artifact
-        .first_publisher
-        .clone()
-        .ok_or_else(|| format!("{id} was not published from a terminal: nobody to send to"))?;
+    let terminal = artifact.recipient().map(str::to_owned).ok_or_else(|| {
+        format!("{id} was not published from a terminal: nobody to send to (pick one: herdr-artifact assign {id} <terminal>)")
+    })?;
     match agent::status(&terminal) {
         TerminalState::Gone => return Err(format!("{terminal} is not running: the comment is saved, not sent")),
         TerminalState::NoAgent => {
@@ -293,5 +315,30 @@ pub fn send_and_request_changes(store: &Store, comment: &str, now: &str) -> Resu
     Ok(Out {
         text: format!("sent {comment} to {terminal}"),
         json: json!({ "artifact": id, "comment": comment, "terminal": terminal }),
+    })
+}
+
+pub fn assign(store: &Store, id: &ArtifactId, to: Assignment) -> Result<Out, String> {
+    let terminal = match to {
+        Assignment::Publisher => None,
+        Assignment::Terminal(terminal) => {
+            store.artifact(id)?;
+            match agent::status(&terminal) {
+                TerminalState::Gone => return Err(format!("{terminal} is not running: {id} is not changed")),
+                TerminalState::NoAgent => {
+                    return Err(format!("{terminal} is not running an agent now: {id} is not changed"));
+                }
+                TerminalState::Agent(_) => Some(terminal),
+            }
+        }
+    };
+    let _lock = store.lock()?;
+    let mut artifact = store.artifact(id)?;
+    artifact.assign(terminal);
+    store.save_artifact(&artifact)?;
+    let recipient = artifact.recipient().map(str::to_owned);
+    Ok(Out {
+        text: format!("comments on {id} go to {}", recipient_text(&artifact)),
+        json: json!({ "id": id, "recipient": recipient, "assigned_terminal": artifact.assigned_terminal }),
     })
 }

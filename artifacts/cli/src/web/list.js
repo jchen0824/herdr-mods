@@ -56,8 +56,8 @@ function row(a) {
           h("span", { class: "title" }, h("span", null, a.title), h("span", { class: "version mono" }, `v${a.version}`)),
           h("span", { class: "source mono", title: a.source }, shortSource(a)))),
       h("span", { class: "facts" },
-        a.first_publisher
-          ? h("span", { class: "by agent" }, "Agent ", h("span", { class: "mono" }, a.first_publisher))
+        a.recipient
+          ? h("span", { class: "by agent", title: "Comments go to this terminal" }, "Agent ", h("span", { class: "mono" }, a.recipient))
           : h("span", { class: "by" }, "A person"),
         open
           ? h("span", { class: "talk some", "aria-label": plural(open, "open comment") }, h("span", { class: "pin" }, String(open)), "open")

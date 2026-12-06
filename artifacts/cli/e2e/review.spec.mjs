@@ -9,6 +9,7 @@ import { test, expect } from "@playwright/test";
 
 const BINARY = resolve(fileURLToPath(new URL("../target/debug/herdr-artifact", import.meta.url)));
 const TERMINAL = "t7";
+const OTHER = "t8";
 const PIN = 24;
 
 const scratch = mkdtempSync(join(tmpdir(), "herdr-artifact-e2e-"));
@@ -29,7 +30,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   writeFileSync(hc, `#!/bin/sh
-if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"},{"address":"t-shell"}]}'; exit 0; fi
+if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"},{"address":"${OTHER}","name":"docs","status":"idle"},{"address":"t-shell"}]}'; exit 0; fi
 if [ -f '${slow}' ]; then sleep 4; fi
 printf '%s\\n' "$@" >> '${hcLog}'
 `);
@@ -334,3 +335,43 @@ for (const [terminal, reason] of [["t-gone", "its terminal was not found"], ["t-
     await page.keyboard.press("Escape");
   });
 }
+
+test("picking another agent in the comment box sends the comment to that terminal, and the strip names it", async ({ page }) => {
+  await openReview(page, [fileId]);
+  await expect(page.locator(".board .strip .meta")).toContainText(`agent ${TERMINAL}`);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  const picker = composer.getByLabel("Agent for comments");
+  await expect(picker.locator("option")).toHaveText([`${TERMINAL} (idle)`, `${OTHER} · docs (idle)`]);
+  await expect(picker).toHaveValue(TERMINAL);
+  await picker.selectOption(OTHER);
+  await expect(composer.getByRole("radio", { name: `Send to agent ${OTHER}` })).toHaveAttribute("aria-checked", "true");
+  await composer.locator("textarea").fill("Use the docs voice");
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText(`Sent to agent ${OTHER}.`);
+  await expect.poll(() => readFileSync(hcLog, "utf8")).toMatch(new RegExp(`send\\n${OTHER}\\n\\[Herdr artifact\\][^]*Use the docs voice`));
+  await expect(page.locator(".board .strip .meta")).toContainText(`agent ${OTHER} (idle)`);
+  expect(cli("show", fileId).recipient).toBe(OTHER);
+  await page.goto(review);
+  await expect(page.locator(`.item[data-id="${fileId}"] .by`)).toHaveText(`Agent ${OTHER}`);
+});
+
+test("with no agent running, the comment box says so and still saves a note on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/agents", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/artifacts/${fileId}`, async (route) => {
+    const json = await (await route.fetch()).json();
+    route.fulfill({ json: { ...json, agent: { terminal: OTHER, state: "gone" } } });
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await expect(composer.getByRole("radio", { name: "Send to agent" })).toBeDisabled();
+  await expect(composer.locator(".why")).toHaveText("Cannot send: its terminal was not found");
+  await expect(composer.getByLabel("Agent for comments")).toBeDisabled();
+  await expect(composer.getByLabel("Agent for comments")).toHaveText("No agent is running");
+  const box = await composer.boundingBox();
+  expect(box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  await saveComment(page, "A note while nobody runs", "Note");
+  await expect(page.locator(".thread", { hasText: "A note while nobody runs" })).toContainText("note");
+});

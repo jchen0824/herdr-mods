@@ -593,3 +593,113 @@ fn a_websocket_upgrade_is_tunnelled_through_the_proxy_both_ways() {
     }
     assert_eq!(echoed, b"ping from the page");
 }
+
+#[cfg(unix)]
+#[test]
+fn assign_sends_comments_to_another_running_agent_and_publisher_goes_back() {
+    let s = Scratch::new();
+    let log = fake_hc(
+        &s,
+        json!({ "terminals": [{ "address": "t7", "status": "working" }, { "address": "t8", "status": "idle" },
+                              { "address": "t1" }] }),
+    );
+    let id = s.ok(Some("t7"), &["publish", &s.file("p.html", "<a>Talk</a>")])["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.ok(None, &["list"])[0]["recipient"], "t7");
+
+    for (terminal, why) in [("t1", "not running an agent"), ("t9", "t9 is not running")] {
+        let (code, refused) = s.run(None, &["assign", &id, terminal]);
+        assert_eq!(code, 1);
+        assert!(refused["error"].as_str().unwrap().contains(why), "{refused}");
+    }
+    assert_eq!(s.ok(None, &["show", &id])["recipient"], "t7", "a refused assign changes nothing");
+
+    let assigned = s.ok(None, &["assign", &id, "t8"]);
+    assert_eq!((&assigned["recipient"], &assigned["assigned_terminal"]), (&json!("t8"), &json!("t8")));
+    let shown = s.ok(None, &["show", &id]);
+    assert_eq!((&shown["recipient"], &shown["artifact"]["first_publisher"]), (&json!("t8"), &json!("t7")));
+    assert_eq!(s.ok(None, &["list"])[0]["recipient"], "t8");
+
+    let cid = s.ok(None, &["comment", &id, "Say Book a demo"])["comment"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.ok(None, &["send", &cid])["terminal"], "t8");
+    assert!(fs::read_to_string(&log).unwrap().starts_with("send\nt8\n"));
+
+    let back = s.ok(None, &["assign", &id, "--publisher"]);
+    assert_eq!((&back["recipient"], &back["assigned_terminal"]), (&json!("t7"), &Value::Null));
+    assert!(s.ok(None, &["show", &id])["artifact"].get("assigned_terminal").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_artifact_a_person_published_can_be_given_an_agent() {
+    let s = Scratch::new();
+    let log = fake_hc(&s, json!({ "terminals": [{ "address": "t8", "status": "idle" }] }));
+    let id = s.ok(None, &["publish", &s.file("q.md", "q")])["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.ok(None, &["show", &id])["recipient"], Value::Null);
+    let cid = s.ok(None, &["comment", &id, "x"])["comment"]["id"].as_str().unwrap().to_owned();
+    let (_, refused) = s.run(None, &["send", &cid]);
+    assert!(refused["error"].as_str().unwrap().contains("herdr-artifact assign"), "{refused}");
+    s.ok(None, &["assign", &id, "t8"]);
+    s.ok(None, &["send", &cid]);
+    assert!(fs::read_to_string(&log).unwrap().starts_with("send\nt8\n"));
+}
+
+#[test]
+fn an_artifact_file_from_before_assignment_still_loads() {
+    let s = Scratch::new();
+    let dir = s.0.join("store").join("old-00000001");
+    fs::create_dir_all(&dir).unwrap();
+    let old = json!({ "id": "old-00000001", "title": "Old", "source": "/old.md", "kind": "markdown",
+                      "status": "ready", "first_publisher": "t7", "created": "2026-01-01T00:00:00Z",
+                      "updated": "2026-01-01T00:00:00Z", "versions": [] });
+    fs::write(dir.join("artifact.json"), old.to_string()).unwrap();
+    assert_eq!(s.ok(None, &["show", "old-00000001"])["recipient"], "t7");
+    assert_eq!(s.ok(None, &["list"])[0]["recipient"], "t7");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_review_server_lists_running_agents_and_assigns_one_only_from_the_review_page() {
+    let s = Scratch::new();
+    let log = fake_hc(
+        &s,
+        json!({ "terminals": [{ "address": "t7", "name": "pricing", "status": "working" },
+                              { "address": "t8", "where": "site / 2", "status": "idle" }, { "address": "t1" }] }),
+    );
+    let id = s.ok(Some("t7"), &["publish", &s.file("p.html", "<a>x</a>")])["id"].as_str().unwrap().to_owned();
+    let server = Server::start(&s);
+    let (port, host) = (server.port, server.host());
+    let origin = format!("http://{host}");
+    let (code, agents) = http(port, "GET", "/api/agents", &[("Host", &host)], "");
+    assert_eq!(code, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&agents).unwrap(),
+        json!([{ "address": "t7", "name": "pricing", "status": "working" },
+               { "address": "t8", "name": "site / 2", "status": "idle" }])
+    );
+
+    let post = |from: &str, path: &str, body: &str| {
+        http(port, "POST", path, &[("Host", &host), ("Origin", from), ("Content-Type", "application/json")], body)
+    };
+    let path = format!("/api/artifacts/{id}/agent");
+    let content = server.state(&id)["frame"]["origin"].as_str().unwrap().to_owned();
+    assert_eq!(post("https://evil.example", &path, r#"{"terminal":"t8"}"#).0, 403);
+    assert_eq!(post(&content, &path, r#"{"terminal":"t8"}"#).0, 403, "an artifact's own script cannot assign");
+    assert_eq!(s.ok(None, &["show", &id])["recipient"], "t7", "a refused post changes nothing");
+    let content_port = port_of(&json!(content));
+    let chost = format!("127.0.0.1:{content_port}");
+    assert_eq!(
+        http(content_port, "GET", "/api/agents", &[("Host", &chost)], "").0,
+        404,
+        "the content origin has no API"
+    );
+
+    let (code, refused) = post(&origin, &path, r#"{"terminal":"t1"}"#);
+    assert!(code == 400 && refused.contains("not running an agent"), "{refused}");
+    assert_eq!(post(&origin, "/api/artifacts/nothing-00000000/agent", r#"{"terminal":"t8"}"#).0, 404);
+    assert_eq!(post(&origin, &path, r#"{"terminal":"t8"}"#).0, 200);
+    assert_eq!(server.state(&id)["agent"], json!({ "terminal": "t8", "state": "agent", "status": "idle" }));
+
+    let (_, made) = post(&origin, &format!("/api/artifacts/{id}/comments"), r#"{"body":"Bigger","to_agent":true}"#);
+    assert_eq!(serde_json::from_str::<Value>(&made).unwrap()["delivered"], true);
+    assert!(fs::read_to_string(&log).unwrap().starts_with("send\nt8\n"));
+}

@@ -70,6 +70,8 @@ pub struct Artifact {
     pub kind: Kind,
     pub status: Status,
     pub first_publisher: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_terminal: Option<String>,
     pub created: String,
     pub updated: String,
     pub versions: Vec<Version>,
@@ -361,6 +363,7 @@ impl Artifact {
             kind,
             status: Status::Working,
             first_publisher,
+            assigned_terminal: None,
             created: now.into(),
             updated: now.into(),
             versions: Vec::new(),
@@ -380,6 +383,14 @@ impl Artifact {
 
     pub fn page_of(&self, comment: &Comment) -> String {
         comment.anchor.as_ref().and_then(Anchor::page).map_or_else(|| self.entry_page(comment.version), Page::to_string)
+    }
+
+    pub fn recipient(&self) -> Option<&str> {
+        self.assigned_terminal.as_deref().or(self.first_publisher.as_deref())
+    }
+
+    pub fn assign(&mut self, terminal: Option<String>) {
+        self.assigned_terminal = terminal;
     }
 
     pub fn latest(&self) -> u32 {
@@ -623,6 +634,27 @@ mod tests {
         let live = Artifact::live("l-1".parse().unwrap(), "http://localhost:5173/app?x=1".into(), None, "t");
         assert_eq!(live.page_of(&old), "/app?x=1");
         assert!(!serde_json::to_string(&pin(None)).unwrap().contains("page"), "older readers see no new field");
+    }
+
+    #[test]
+    fn comments_go_to_the_assigned_terminal_else_the_first_publisher() {
+        let mut a = Artifact::new("a-1".parse().unwrap(), "A".into(), "/a.md".into(), Some("t7".into()), "t");
+        assert_eq!(a.recipient(), Some("t7"));
+        assert!(!serde_json::to_string(&a).unwrap().contains("assigned_terminal"), "older readers see no new field");
+        a.assign(Some("t9".into()));
+        assert_eq!((a.recipient(), a.first_publisher.as_deref()), (Some("t9"), Some("t7")));
+        a.assign(None);
+        assert_eq!(a.recipient(), Some("t7"));
+        let by_person = Artifact::new("b-1".parse().unwrap(), "B".into(), "/b.md".into(), None, "t");
+        assert_eq!(by_person.recipient(), None);
+    }
+
+    #[test]
+    fn an_artifact_stored_before_assignment_existed_still_loads() {
+        let stored = serde_json::json!({ "id": "a-1", "title": "A", "source": "/a.md", "kind": "markdown",
+            "status": "ready", "first_publisher": "t7", "created": "t", "updated": "t", "versions": [] });
+        let a: Artifact = serde_json::from_value(stored).unwrap();
+        assert_eq!((a.assigned_terminal.as_deref(), a.recipient()), (None, Some("t7")));
     }
 
     #[test]

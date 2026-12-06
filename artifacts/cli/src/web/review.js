@@ -22,6 +22,7 @@ let notice = "", failed = false;
 let panelOpen = window.innerWidth > PHONE_MAX_WIDTH;
 let filter = "open";
 let query = "";
+let agents = [];
 const folded = new Set();
 
 function h(tag, props, ...kids) {
@@ -135,7 +136,7 @@ window.addEventListener("message", (e) => {
   if (m.type === "ready") { b.ready = true; if (failed) { notice = ""; failed = false; } arrive(b, m); }
   else if (m.type === "path") arrive(b, m);
   else if (m.type === "select") {
-    draft = { board: b, rect: m.rect, anchor: m.anchor, text: "", toAgent: canSend(b) }; selected = null; render();
+    draft = { board: b, rect: m.rect, anchor: m.anchor, text: "", toAgent: canSend(b) }; selected = null; render(); loadAgents();
     b.el.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
   }
   else if (m.type === "rect" && draft?.board === b) draft.rect = m.rect;
@@ -199,6 +200,14 @@ function renderComposer() {
   const area = h("textarea", { rows: "3", "aria-label": "Comment", placeholder: "What should change here?", value: draft.text,
     oninput: (e) => { draft.text = e.target.value; },
     onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") { draft = null; render(); } } });
+  const current = sendable ? b.data.agent.terminal : "";
+  const choices = agents.some((x) => x.address === current) || !current ? agents : [{ address: current, name: current, status: b.data.agent.status }, ...agents];
+  const picker = choices.length
+    ? h("select", { class: "small agents", "aria-label": "Agent for comments", title: "Which running agent gets comments on this page",
+      onchange: (e) => { draft.text = area.value; if (e.target.value) chooseAgent(b, e.target.value); } },
+      current ? null : h("option", { value: "", selected: true }, "Pick an agent"),
+      choices.map((x) => h("option", { value: x.address, selected: x.address === current }, `${x.address}${x.name === x.address ? "" : ` · ${x.name}`} (${x.status})`)))
+    : h("select", { class: "small agents", "aria-label": "Agent for comments", disabled: true }, h("option", {}, "No agent is running"));
   const pick = (v, label, enabled) => h("button", { type: "button", role: "radio", "aria-checked": String(draft.toAgent === v), disabled: !enabled,
     onclick: () => { draft.toAgent = v; draft.text = area.value; renderComposer(); } }, label);
   composerEl = h("div", { class: "composer" },
@@ -207,11 +216,27 @@ function renderComposer() {
     h("div", { class: "row" },
       h("div", { class: "seg", role: "radiogroup", "aria-label": "Who gets this comment" },
         pick(false, "Note", true), pick(true, sendable ? `Send to ${agentName(b)}` : "Send to agent", sendable)),
+      picker,
       h("span", { class: "grow" }),
       h("button", { class: "btn primary", type: "button", onclick: send }, "Send")),
     sendable ? null : h("div", { class: "why" }, whyNotSendable(b)));
   b.layer.append(composerEl);
   area.focus();
+}
+
+async function loadAgents() {
+  agents = await api("/api/agents").catch(() => []);
+  if (draft) renderComposer();
+}
+
+async function chooseAgent(b, terminal) {
+  try {
+    await api(url(b, "/agent"), { terminal });
+    b.data = await api(url(b));
+    if (draft?.board === b) draft.toAgent = canSend(b);
+    notice = `Comments on “${b.data.artifact.title}” now go to ${agentName(b)}.`; failed = false;
+  } catch (e) { notice = `The agent was not changed: ${e.message}`; failed = true; }
+  render();
 }
 
 function placeComposer() {

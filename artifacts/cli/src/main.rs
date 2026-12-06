@@ -14,7 +14,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
 use model::{Anchor, Author, Draft, Status, parse_pin};
-use ops::{NewComment, Out, default_author};
+use ops::{Assignment, NewComment, Out, default_author};
 use store::Store;
 
 #[derive(Parser)]
@@ -106,8 +106,18 @@ enum Command {
         #[arg(value_enum)]
         status: Status,
     },
-    /// Type a comment into the terminal of the agent that published its artifact.
+    /// Type a comment into the terminal of the agent that receives its artifact's comments.
     Send { comment: String },
+    /// Choose the terminal that receives an artifact's comments. It must be running an agent.
+    Assign {
+        id: String,
+        /// A terminal address, such as t7.
+        #[arg(required_unless_present = "publisher", conflicts_with = "publisher")]
+        terminal: Option<String>,
+        /// Go back to the terminal that first published it.
+        #[arg(long)]
+        publisher: bool,
+    },
     /// Serve review pages for this computer's browser: the artifact rendered, with comments on it.
     Serve {
         /// 0 picks a free port.
@@ -188,6 +198,10 @@ fn run(command: Command, json: bool) -> Result<Out, String> {
         }),
         Command::Status { id, status } => ops::set_status(&store, &id.parse()?, status, &now),
         Command::Send { comment } => ops::send_and_request_changes(&store, &comment, &now),
+        Command::Assign { id, terminal, publisher: _ } => {
+            let to = terminal.map_or(Assignment::Publisher, Assignment::Terminal);
+            ops::assign(&store, &id.parse()?, to)
+        }
         Command::Serve { port, host } => server::serve(port, &host, json),
     }
 }
