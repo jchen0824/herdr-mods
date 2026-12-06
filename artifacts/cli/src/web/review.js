@@ -200,15 +200,16 @@ function renderComposer() {
   const area = h("textarea", { rows: "3", "aria-label": "Comment", placeholder: "What should change here?", value: draft.text,
     oninput: (e) => { draft.text = e.target.value; },
     onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") { draft = null; render(); } } });
-  const current = sendable ? b.data.agent.terminal : "";
-  const choices = agents.some((x) => x.address === current) || !current ? agents : [{ address: current, name: current, status: b.data.agent.status }, ...agents];
+  const pending = Boolean(draft.assigning);
+  const current = pending ? draft.assigningTo : sendable ? b.data.agent.terminal : "";
+  const choices = agents.some((x) => x.address === current) || !current ? agents : [{ address: current, name: current, status: b.data.agent?.status ?? "assigning" }, ...agents];
   const picker = choices.length
-    ? h("select", { class: "small agents", "aria-label": "Agent for comments", title: "Which running agent gets comments on this page",
+    ? h("select", { class: "small agents", "aria-label": "Agent for comments", title: "Which running agent gets comments on this page", disabled: pending,
       onchange: (e) => { draft.text = area.value; if (e.target.value) chooseAgent(b, e.target.value); } },
       current ? null : h("option", { value: "", selected: true }, "Pick an agent"),
       choices.map((x) => h("option", { value: x.address, selected: x.address === current }, `${x.address}${x.name === x.address ? "" : ` · ${x.name}`} (${x.status})`)))
     : h("select", { class: "small agents", "aria-label": "Agent for comments", disabled: true }, h("option", {}, "No agent is running"));
-  const pick = (v, label, enabled) => h("button", { type: "button", role: "radio", "aria-checked": String(draft.toAgent === v), disabled: !enabled,
+  const pick = (v, label, enabled) => h("button", { type: "button", role: "radio", "aria-checked": String(draft.toAgent === v), disabled: !enabled || pending,
     onclick: () => { draft.toAgent = v; draft.text = area.value; renderComposer(); } }, label);
   composerEl = h("div", { class: "composer" },
     h("div", { class: "where" }, h("span", {}, "Pinned on"), h("span", { class: "chip mono" }, draft.anchor.label), h("span", {}, draft.anchor.text ? `“${draft.anchor.text.slice(0, QUOTE_PREVIEW)}”` : "")),
@@ -219,7 +220,7 @@ function renderComposer() {
       picker,
       h("span", { class: "grow" }),
       h("button", { class: "btn primary", type: "button", onclick: send }, "Send")),
-    sendable ? null : h("div", { class: "why" }, whyNotSendable(b)));
+    pending ? h("div", { class: "why" }, `Assigning ${draft.assigningTo}…`) : sendable ? null : h("div", { class: "why" }, whyNotSendable(b)));
   b.layer.append(composerEl);
   area.focus();
 }
@@ -231,18 +232,19 @@ async function loadAgents() {
 
 async function chooseAgent(b, terminal) {
   const forDraft = draft?.board === b ? draft : null;
+  if (!forDraft || forDraft.assigning) return;
   const assigning = (async () => {
     try {
       await api(url(b, "/agent"), { terminal });
       b.data = await api(url(b));
-      if (forDraft) forDraft.toAgent = canSend(b);
+      forDraft.toAgent = canSend(b);
       return null;
     } catch (e) { return e.message; }
   })();
-  if (forDraft) forDraft.assigning = assigning;
-  say(`Assigning ${terminal}…`);
+  Object.assign(forDraft, { assigning, assigningTo: terminal });
+  renderComposer(); say(`Assigning ${terminal}…`);
   const error = await assigning;
-  if (forDraft?.assigning === assigning) forDraft.assigning = null;
+  Object.assign(forDraft, { assigning: null, assigningTo: null });
   if (error) { notice = `The agent was not changed: ${error}`; failed = true; }
   else { notice = `Comments on “${b.data.artifact.title}” now go to ${agentName(b)}.`; failed = false; }
   render();

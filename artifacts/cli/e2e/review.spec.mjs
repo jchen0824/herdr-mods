@@ -409,3 +409,48 @@ test("Send pressed while an assignment fails sends nothing and keeps the comment
   expect(readFileSync(hcLog, "utf8")).not.toContain("Must not reach the old agent");
   expect(cli("show", fileId).comments.some((c) => c.body === "Must not reach the old agent")).toBe(false);
 });
+
+async function pickWhileSlow(page, delay) {
+  const posted = [];
+  await page.route("**/api/artifacts/*/agent", async (route) => {
+    posted.push(route.request().postDataJSON().terminal);
+    await new Promise((r) => setTimeout(r, delay));
+    await route.continue();
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  return posted;
+}
+
+test("while an agent is being assigned, the menu and Note/Send are locked, so the picked agent is the recipient", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  const posted = await pickWhileSlow(page, 1500);
+  const composer = page.locator(".composer");
+  const picker = composer.getByLabel("Agent for comments");
+  await picker.selectOption(OTHER);
+  await expect(picker).toBeDisabled();
+  await expect(composer.getByRole("radio")).toHaveCount(2);
+  for (const radio of await composer.getByRole("radio").all()) await expect(radio).toBeDisabled();
+  await expect(composer.locator(".why")).toHaveText(`Assigning ${OTHER}…`);
+  await picker.evaluate((el, t) => { el.disabled = false; el.value = t; el.dispatchEvent(new Event("change")); }, TERMINAL);
+  await expect(picker).toBeEnabled();
+  await expect(picker).toHaveValue(OTHER);
+  await expect(composer.getByRole("radio", { name: `Send to agent ${OTHER}` })).toHaveAttribute("aria-checked", "true");
+  expect(posted).toEqual([OTHER]);
+  expect(cli("show", fileId).recipient).toBe(OTHER);
+});
+
+test("a Note chosen after an assignment finishes stays a note", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await pickWhileSlow(page, 1000);
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Keep this one as a note");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await expect(composer.getByRole("radio", { name: "Note" })).toBeDisabled();
+  await expect(composer.getByRole("radio", { name: "Note" })).toBeEnabled();
+  await composer.getByRole("radio", { name: "Note" }).click();
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText("Note saved.");
+  expect(readFileSync(hcLog, "utf8")).not.toContain("Keep this one as a note");
+  expect(cli("show", fileId).comments.find((c) => c.body === "Keep this one as a note").sent_to_agent).toBe(false);
+});
