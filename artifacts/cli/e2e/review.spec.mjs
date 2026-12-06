@@ -375,3 +375,37 @@ test("with no agent running, the comment box says so and still saves a note on a
   await saveComment(page, "A note while nobody runs", "Note");
   await expect(page.locator(".thread", { hasText: "A note while nobody runs" })).toContainText("note");
 });
+
+const sends = () => readFileSync(hcLog, "utf8").split(/^send\n/m).filter(Boolean).map((s) => s.split("\n")[0] + " " + s);
+
+test("Send pressed while a newly picked agent is still being assigned reaches that agent, not the old one", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await page.route("**/api/artifacts/*/agent", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Picked just before sending");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText(`Sent to agent ${OTHER}.`);
+  const to = sends().filter((s) => s.includes("Picked just before sending")).map((s) => s.split(" ")[0]);
+  expect(to).toEqual([OTHER]);
+});
+
+test("Send pressed while an assignment fails sends nothing and keeps the comment", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await page.route("**/api/artifacts/*/agent", async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ status: 400, json: { error: "t8 is not running an agent now" } });
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Must not reach the old agent");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toContainText("Not sent: the agent was not changed: t8 is not running an agent now");
+  await expect(composer.locator("textarea")).toHaveValue("Must not reach the old agent");
+  expect(readFileSync(hcLog, "utf8")).not.toContain("Must not reach the old agent");
+  expect(cli("show", fileId).comments.some((c) => c.body === "Must not reach the old agent")).toBe(false);
+});

@@ -230,12 +230,21 @@ async function loadAgents() {
 }
 
 async function chooseAgent(b, terminal) {
-  try {
-    await api(url(b, "/agent"), { terminal });
-    b.data = await api(url(b));
-    if (draft?.board === b) draft.toAgent = canSend(b);
-    notice = `Comments on “${b.data.artifact.title}” now go to ${agentName(b)}.`; failed = false;
-  } catch (e) { notice = `The agent was not changed: ${e.message}`; failed = true; }
+  const forDraft = draft?.board === b ? draft : null;
+  const assigning = (async () => {
+    try {
+      await api(url(b, "/agent"), { terminal });
+      b.data = await api(url(b));
+      if (forDraft) forDraft.toAgent = canSend(b);
+      return null;
+    } catch (e) { return e.message; }
+  })();
+  if (forDraft) forDraft.assigning = assigning;
+  say(`Assigning ${terminal}…`);
+  const error = await assigning;
+  if (forDraft?.assigning === assigning) forDraft.assigning = null;
+  if (error) { notice = `The agent was not changed: ${error}`; failed = true; }
+  else { notice = `Comments on “${b.data.artifact.title}” now go to ${agentName(b)}.`; failed = false; }
   render();
 }
 
@@ -261,6 +270,12 @@ async function send() {
   if (!body) return;
   const b = sending.board;
   draft = null; renderComposer();
+  if (sending.assigning) {
+    say("Waiting for the agent to be assigned…");
+    const error = await sending.assigning;
+    sending.assigning = null;
+    if (error) { draft = sending; say(`Not sent: the agent was not changed: ${error}`, true); render(); return; }
+  }
   const mine = { board: b, body, toAgent: sending.toAgent };
   outgoing.add(mine);
   say(sending.toAgent ? `Sending to ${agentName(b)}…` : "Saving…");
