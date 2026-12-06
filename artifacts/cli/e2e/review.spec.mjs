@@ -308,3 +308,14 @@ test("the list page explains publishing when nothing is published, and drops tic
   await expect(page.locator("#empty")).toContainText("herdr-artifact publish --url");
   await expect(page.locator("#list")).toBeHidden();
 });
+
+test("the comment box says why a comment cannot be sent, and Comment mode stops text selection", async ({ page }) => {
+  const byHand = execFileSync(BINARY, ["publish", join(scratch, "next.html"), "--title", "By hand", "--json"],
+    { env: { ...env, HC_TERMINAL_ID: "" }, encoding: "utf8" });
+  await openReview(page, [JSON.parse(byHand).id]);
+  const frame = page.frameLocator(".board iframe").first();
+  expect(await frame.locator("#title").evaluate((el) => getComputedStyle(el).userSelect)).toBe("none");
+  await frame.locator("#title").click({ position: { x: 10, y: 10 } });
+  await expect(page.locator(".composer")).toContainText("Published by a person: nobody to send to");
+  await page.keyboard.press("Escape");
+});
