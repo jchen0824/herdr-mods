@@ -59,7 +59,10 @@ const live = (b) => b.data.artifact.kind === "url";
 const agentName = (b) => (b.data.agent ? `agent ${b.data.agent.terminal}` : "the agent");
 const canSend = (b) => b.data.agent?.state === "agent";
 const isPerson = (author) => author.kind === "person";
-const agentState = (b) => (canSend(b) ? `(${b.data.agent.status})` : "(no agent running)");
+const NOT_SENDABLE = { gone: "its terminal was not found", no_agent: "no agent runs in its terminal" };
+const notSendable = (b) => NOT_SENDABLE[b.data.agent.state] ?? "no agent running";
+const agentState = (b) => `(${canSend(b) ? b.data.agent.status : notSendable(b)})`;
+const whyNotSendable = (b) => (b.data.agent ? `Cannot send: ${notSendable(b)}` : "Published by a person: nobody to send to");
 const who = (b, author) => (isPerson(author) ? "You" : author.address === b.data.agent?.terminal ? agentName(b) : author.address);
 const entryPage = (b) => (live(b) ? b.data.frame.path : b.data.artifact.versions.find((x) => x.n === b.version).file);
 const pageOf = (b, c) => c.anchor?.page ?? entryPage(b);
@@ -203,9 +206,10 @@ function renderComposer() {
     area,
     h("div", { class: "row" },
       h("div", { class: "seg", role: "radiogroup", "aria-label": "Who gets this comment" },
-        pick(false, "Note", true), pick(true, sendable ? `Send to ${agentName(b)}` : "No agent running", sendable)),
+        pick(false, "Note", true), pick(true, sendable ? `Send to ${agentName(b)}` : "Send to agent", sendable)),
       h("span", { class: "grow" }),
-      h("button", { class: "btn primary", type: "button", onclick: send }, "Send")));
+      h("button", { class: "btn primary", type: "button", onclick: send }, "Send")),
+    sendable ? null : h("div", { class: "why" }, whyNotSendable(b)));
   b.layer.append(composerEl);
   area.focus();
 }

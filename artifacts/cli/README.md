@@ -87,8 +87,10 @@ herdr-artifact serve [--port 7501] [--host NAME]
 | `/review/<id>` | one artifact, filling the window, with its comments in a drawer |
 | `/review/<id>,<id>` | several artifacts side by side, with the drawer grouped by artifact |
 
-In Comment mode (`c` toggles it) a click drops a pin and opens a comment box. The comment is saved
-as a note, or sent to the agent that published the artifact. It records the page it was made on:
+In Comment mode (`c` toggles it) a click drops a pin and opens a comment box, and the page's text
+cannot be selected. The comment is saved as a note, or sent to the agent that published the
+artifact. When it cannot be sent, the box says why: a person published the artifact, the agent's
+terminal was not found, or no agent runs in it. It records the page it was made on:
 for a file, the file's path inside the folder it was published from (a page it links to counts);
 for a dev server, the path and query inside the app. A comment with no page, such as one made with
 `comment --pin`, is on the entry page. An artboard shows pins only for the page it is showing. The
