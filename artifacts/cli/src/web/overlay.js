@@ -95,6 +95,7 @@
       mode = m.mode; comments = m.comments; selected = m.selected; drafting = m.drafting;
       frameScale = m.scale > 0 ? m.scale : 1;
       if (!drafting) draftEl = null;
+      if (mode === "comment") getSelection()?.removeAllRanges();
       cursor.textContent = mode === "comment" ? `* { cursor: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M13 3a10 10 0 0 1 0 20H4a1 1 0 0 1-1-1v-9A10 10 0 0 1 13 3z' fill='%23f0b35a' stroke='%231a1408' stroke-width='1.5'/%3E%3Cpath d='M13 9v8M9 13h8' stroke='%231a1408' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E\") 3 23, crosshair !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }` : "";
     } else if (m.type === "reveal") {
       reveal(m.anchor);

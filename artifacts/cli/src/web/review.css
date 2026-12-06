@@ -47,6 +47,7 @@ main { flex: 1; min-height: 0; display: flex; }
 textarea, input.reply { width: 100%; resize: none; padding: 8px; border-radius: 7px; border: 1px solid var(--input); background: #0f1012; color: var(--fg); font: inherit; }
 textarea:focus, input.reply:focus { outline: none; border-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 8px; }
+.composer .why { font-size: 11px; color: var(--muted); }
 .grow { flex: 1; }
 
 #panel { flex: none; width: 340px; display: flex; flex-direction: column; background: var(--chrome); border-left: 1px solid var(--border); }

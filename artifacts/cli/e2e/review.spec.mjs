@@ -29,7 +29,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   writeFileSync(hc, `#!/bin/sh
-if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"}]}'; exit 0; fi
+if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"},{"address":"t-shell"}]}'; exit 0; fi
 if [ -f '${slow}' ]; then sleep 4; fi
 printf '%s\\n' "$@" >> '${hcLog}'
 `);
@@ -319,3 +319,18 @@ test("the comment box says why a comment cannot be sent, and Comment mode stops 
   await expect(page.locator(".composer")).toContainText("Published by a person: nobody to send to");
   await page.keyboard.press("Escape");
 });
+
+for (const [terminal, reason] of [["t-gone", "its terminal was not found"], ["t-shell", "no agent runs in its terminal"]]) {
+  test(`the comment box and strip say "${reason}"`, async ({ page }) => {
+    const file = join(scratch, `${terminal}.html`);
+    writeFileSync(file, page1(terminal));
+    const out = execFileSync(BINARY, ["publish", file, "--title", `From ${terminal}`, "--json"],
+      { env: { ...env, HC_TERMINAL_ID: terminal }, encoding: "utf8" });
+    await openReview(page, [JSON.parse(out).id]);
+    await expect(page.locator(".strip .meta")).toContainText(`agent ${terminal} (${reason})`);
+    await page.frameLocator(".board iframe").first().locator("#title").click({ position: { x: 10, y: 10 } });
+    await expect(page.locator(".composer .why")).toHaveText(`Cannot send: ${reason}`);
+    await expect(page.locator('.composer [role="radio"]').nth(1)).toBeDisabled();
+    await page.keyboard.press("Escape");
+  });
+}
