@@ -26,7 +26,7 @@
 // Hooks never fail an agent: every error is swallowed and the exit code is 0.
 
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync, copyFileSync, mkdirSync, renameSync, realpathSync, rmSync, statSync, lstatSync, symlinkSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync, copyFileSync, mkdirSync, renameSync, realpathSync, readlinkSync, rmSync, statSync, lstatSync, symlinkSync, chmodSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
@@ -34,10 +34,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
   AGENTS, agentKey, carriedFlags, safeFlags, hookOwner, hookPayload, endAction, isOneShot, readRecord, labelArgs, clearArgs, resumedArgs,
-  stateOf, shouldResume, ownShell, promptShell, idleWrappedShell, resumeScript, resumeLine, shQuote, shJoin, validId, needsOf, shortId, needsHint, unresumable,
+  stateOf, shouldResume, ownShell, promptShell, coreResumeShell, idleWrappedShell, resumeScript, resumeLine, shQuote, shJoin, validId, needsOf, shortId, needsHint, unresumable,
   isPowerShell, resumeScriptPwsh, notResumingLine, parseWinProcesses, psQuote, canRestore,
 } from "./lib/core.js";
 import { agentDirs, claudeProject, claudeStartFolder, findSession } from "./lib/sessions.js";
+import { defaultSocket, exitRecorded } from "./lib/extension.js";
 import { VERSION } from "./lib/update.js";
 
 const run = promisify(execFile);
@@ -93,8 +94,7 @@ async function hc(args, env = process.env, { timeout = 10_000 } = {}) {
  * The socket an `hc` with no HC_TERMINAL_SOCKET talks to: the default core's,
  * under XDG_STATE_HOME (or ~/.local/state). REVIVE_HC_SOCKET: another, for tests.
  */
-export const defaultSocket = (env = process.env, home = homedir()) =>
-  env.REVIVE_HC_SOCKET || join(env.XDG_STATE_HOME || join(home, ".local", "state"), "herdr-core", "default", "default.sock");
+export { defaultSocket };
 
 /**
  * Whether herdr-core answers on the terminal's socket. An `hc` older than
@@ -272,10 +272,17 @@ async function hook(args = []) {
     // The hook runs in the agent's environment: whether it keeps its sessions
     // somewhere else. Only the names are recorded (see `needs` in core.js).
     const needs = needsOf(key, argv, process.env);
+    // Claude Code's payload cwd is the session's current folder, which follows
+    // a `cd` into one of its additional directories; `--resume` only finds the
+    // session from the folder it started in, which its transcript keeps. A new
+    // session has no transcript yet, and there the payload's folder is its start;
+    // a known one whose transcript can't be read keeps the folder on record.
+    const started = key !== "claude" ? null
+      : claudeStartFolder({ dirs: agentDirs(process.env), session, cwd: payload.cwd || null }).cwd || (same ? rec.cwd : null);
     await label(t, labelArgs({
       agent: key,
       session,
-      cwd: payload.cwd || terminal.foreground?.cwd || terminal.cwd || "",
+      cwd: started || payload.cwd || terminal.foreground?.cwd || terminal.cwd || "",
       flags: JSON.stringify(flags),
       env: null,
       needs: needs.length ? JSON.stringify(needs) : null,
@@ -514,7 +521,10 @@ function primeOwners(terminals) {
   winOwners(terminals.map((t) => readRecord(t.labels)?.cwd).filter(Boolean).map(real).filter(Boolean));
 }
 
-const loadRecord = (labels) => vetRecord(readRecord(labels));
+const loadRecord = (labels, terminal) => {
+  const rec = readRecord(labels);
+  return exitRecorded(rec, terminal) ? null : vetRecord(rec);
+};
 
 // ── the shell ───────────────────────────────────────────────────────────────
 
@@ -548,15 +558,20 @@ async function check(args) {
   // Which shell reads what this prints: POSIX sh (zsh, bash) or PowerShell's block.
   const dialect = args.includes("--dialect") && args[args.indexOf("--dialect") + 1] === "pwsh" ? "pwsh" : "posix";
   const terminal = await getTerminal(t);
-  const rec = loadRecord(terminal.labels);
+  const rec = loadRecord(terminal.labels, terminal.address || t);
   const debug = (why) => { if (process.env.REVIVE_DEBUG) process.stderr.write(`revive: ${why}\n`); };
   // The terminal's own shell is the common case and needs no ps. A shell a
   // wrapper runs as its child is the terminal's too (ownShell).
   const pid = terminal.pid ?? null;
   let own = pid !== null && shellPid === pid, since = null;
-  if (own) since = await startOf(pid);
+  if (own) {
+    const proc = (await processes([pid])).get(pid);
+    if (coreResumeShell(proc?.argv)) { debug("herdr-core is resuming this terminal"); return; }
+    since = proc?.since ?? null;
+  }
   else if (rec && pid !== null) {
     const table = await processes();
+    if (coreResumeShell(table.get(shellPid)?.argv)) { debug("herdr-core is resuming this terminal"); return; }
     const verdict = ownShell(table, shellPid, pid, process.env.REVIVE_SHELL);
     if (!verdict.own) { debug(verdict.why); return; }
     own = true;
@@ -641,7 +656,7 @@ function runningSession(t, agent, fgSince) {
 const foregroundGone = (t, procs) => IS_WIN && Boolean(t.foreground?.pid) && t.foreground.pid !== t.pid && !procs.has(t.foreground.pid);
 
 function describe(t, since, focus, fgSince = null, procs = null) {
-  const rec = loadRecord(t.labels);
+  const rec = loadRecord(t.labels, t.address);
   const live = procs && foregroundGone(t, procs) ? null : liveAgent(t);
   const entry = {
     address: t.address,
@@ -701,7 +716,7 @@ async function list(args) {
 async function resume(args) {
   const t = args[0];
   const terminal = await getTerminal(t);
-  const rec = loadRecord(terminal.labels);
+  const rec = loadRecord(terminal.labels, terminal.address || t);
   if (!rec) throw new Error(`${t} has no remembered session.`);
   // Herdr can show a killed agent as the foreground for a moment on Windows.
   const fgGone = IS_WIN && terminal.foreground?.pid ? foregroundGone(terminal, await processes([terminal.foreground.pid])) : false;
@@ -752,7 +767,8 @@ async function restore(args) {
   const [t, value] = args;
   if (!t || !["on", "off"].includes(value)) throw new Error("usage: revive.mjs restore T on|off");
   if (value === "on") {
-    const rec = loadRecord((await getTerminal(t)).labels);
+    const terminal = await getTerminal(t);
+    const rec = loadRecord(terminal.labels, terminal.address || t);
     if (rec && !canRestore(rec.agent)) throw new Error(`${AGENTS[rec.agent]?.name ?? rec.agent} can't go on with an interrupted turn; only omp can.`);
   }
   await label(t, labelArgs({ restore: value === "on" ? "on" : null }));
@@ -1188,12 +1204,13 @@ function zshDir() {
  * not from USERPROFILE, so a test home can't move it.
  */
 const psProfiles = {};
-function psProfile(kind) {
+export function psProfile(kind) {
   const override = process.env[kind === "pwsh" ? "REVIVE_PWSH_PROFILE" : "REVIVE_POWERSHELL_PROFILE"];
   if (override) return override;
   if (psProfiles[kind] !== undefined) return psProfiles[kind];
   try {
-    const out = execFileSync(kind === "pwsh" ? "pwsh" : "powershell", ["-NoProfile", "-NonInteractive", "-Command", "$PROFILE.CurrentUserCurrentHost"],
+    // Windows PowerShell 5.1 otherwise prints localized paths in its OEM code page.
+    const out = execFileSync(kind === "pwsh" ? "pwsh" : "powershell", psArgs("$PROFILE.CurrentUserCurrentHost"),
       { encoding: "utf8", timeout: 15_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
     psProfiles[kind] = isAbsolute(out) ? out : null;
   } catch { psProfiles[kind] = null; /* that PowerShell isn't installed */ }
@@ -1711,7 +1728,13 @@ function linkExtension(key, remove, win = IS_WIN) {
     return true;
   }
   if (isExtension(key, target)) return false;
-  if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${target} is not Revive's ${AGENTS[key].name} extension; Revive won't replace it.`);
+  const existing = lstatSync(target, { throwIfNoEntry: false });
+  // A missing destination has no marker to establish ownership. Even a path
+  // that looks like Revive's may belong to another tool: leave the link intact.
+  if (existing?.isSymbolicLink() && !existsSync(target)) {
+    throw new Error(`${target} is a dangling symlink to ${JSON.stringify(readlinkSync(target))}; Revive can't verify that it owns this ${AGENTS[key].name} extension link and won't replace it. Check its destination; if it is a stale Revive link, remove only this symlink and run revive.mjs install again.`);
+  }
+  if (existing) throw new Error(`${target} is not Revive's ${AGENTS[key].name} extension; Revive won't replace it.`);
   mkdirSync(dirname(target), { recursive: true });
   // Windows makes links only for administrators (or in Developer Mode): there,
   // a one-line file that loads the mod's extension stands in for the link.

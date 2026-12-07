@@ -8,10 +8,11 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { exec, run, theme, focused, appHome, home, props, closeOverlay, notify, shared, setShared } from "herdr";
+import { run, theme, focused, home, props, closeOverlay, notify, shared, setShared } from "herdr";
 import * as herdr from "herdr";
 import { AGENTS, canFork, canRestore, command, shortId, ago, unresumable, needsCommand, cameBack } from "./lib/core.js";
 import { updater, VERSION, PROMPT, RELEASES } from "./lib/update.js";
+import { engineRunner, onWindows as runtimeWindows } from "./lib/runtime.js";
 
 /**
  * Whether `herdr-app check` is loading the dialog: `init()` runs for real
@@ -25,14 +26,11 @@ const checking = () => {
 };
 
 /**
- * Whether the app runs on Windows, where herdr-core starts PowerShell: a
+ * Whether the terminals run on Windows, where herdr-core starts PowerShell: a
  * command shown to copy is written in its syntax there. Read from the module
  * like `checking`, so a Herdr without `window()` still loads the mod.
  */
-const onWindows = () => {
-  try { return typeof herdr.window === "function" && herdr.window()?.platform === "windows"; }
-  catch { return false; }
-};
+const onWindows = () => runtimeWindows(herdr);
 
 /**
  * Why a running session can't be forked from here, or null. A fork opens a new
@@ -43,7 +41,6 @@ const onWindows = () => {
 const unforkable = (rec) => (rec?.needs?.length ? `It ran with ${rec.needs.join(", ")}: fork it from its own shell.`
   : rec?.cwdRefused ? "Its folder is missing, not yours, or writable by others." : null);
 
-const ENGINE = () => `${appHome()}/mods/revive/revive.mjs`;
 // svg() paths resolve against the app's folder, like the engine's.
 const ICONS = "mods/revive/icons";
 const MONO = "JetBrains Mono";
@@ -96,13 +93,7 @@ const NO_MESSAGE = "This session has no message yet, so there is nothing to fork
 const NOT_RECORDED = "Not recorded when it started (before Revive was installed, or with its hooks off)";
 const NO_MESSAGE_UNRECORDED = "This session has no message yet, so there is nothing to fork or remember. Send it one first.";
 
-async function engine(args) {
-  let r;
-  try { r = await exec("node", [ENGINE(), ...args]); }
-  catch (e) { return { ok: false, error: `Couldn't run node: ${e}` }; }
-  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim() || `revive.mjs exited ${r.code}` };
-  return { ok: true, out: r.stdout };
-}
+const engine = engineRunner(herdr);
 
 // ── pieces ──────────────────────────────────────────────────────────────────
 

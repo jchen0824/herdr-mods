@@ -200,6 +200,7 @@ latest release* when a newer release is out. To do it:
 | `mods/revive/lib/core.js` | Agents (the `AGENTS` table), flags, hook payloads, labels, states and the resume script: plain functions shared by the dialog and the engine |
 | `mods/revive/icons/*.svg` | The dialog's icons (logo, folder, fork, copy, alert, …): Lucide-style strokes in `currentColor` |
 | `mods/revive/lib/update.js` | Dialog only: the installed `VERSION` and the daily check for a newer release |
+| `mods/revive/lib/runtime.js` | Dialog only: engine execution and Windows-to-Linux path conversion in Herdr's WSL mode |
 | `mods/revive/lib/sessions.js` | Engine only: finding a running agent's session from the files it writes, for one nobody recorded, and the folder a Claude Code one started in |
 | `mods/revive/revive.mjs` | The engine, run with the person's Node: hooks, the shell check, list, resume, adopt, install |
 | `mods/revive/lib/extension.js` | Extensions only: what pi's and omp's extensions share (running `revive.mjs hook` one at a time, the SIGTERM/SIGHUP listener) |
@@ -490,6 +491,14 @@ Not checked yet: a real reboot with a Muse session open.
   dialog's **Remember** runs `adopt T`, which checks everything again.
 - `check` marks the terminal (`shell`, `since`, `resumed`) before printing, so a second
   shell can't resume the same session again.
+- Core 0.1.23 loads shell profiles before its OSC 7577 `hc __resume` helper. `check`
+  reads the shell's real process argv (`hc get` projects its ordinary shell) and leaves
+  that startup and the labels alone. This prevents a second resume, including one
+  launched synchronously by a PowerShell profile. Revive's Auto and flag filtering
+  control its own resumes, not core's native restore.
+- In Herdr 0.1.19 WSL mode, `exec` runs in Linux while `appHome()` stays on Windows.
+  The dialog resolves its engine path with `wslpath -u` before invoking Node. Copied
+  commands use POSIX syntax; installation configures the guest's agents and shell.
 - The shell block runs what `check` printed at the first prompt (zsh: a one-time `precmd`
   hook; bash: `PROMPT_COMMAND`), not while the rc files run. The resume runs with its
   input and output on the terminal's own device (`/dev/$(ps -o tty= -p $$)`), never

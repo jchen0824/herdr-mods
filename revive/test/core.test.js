@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AGENTS, agentKey, needsOf, needsHint, carriedFlags, isOneShot, validId, command, shQuote, shJoin, readRecord, labelArgs, clearArgs,
-  stateOf, shouldResume, ownShell, isShell, promptShell, idleWrappedShell, resumeScript, attendedFlags, ago, printfLine,
+  stateOf, shouldResume, ownShell, isShell, promptShell, coreResumeShell, idleWrappedShell, resumeScript, attendedFlags, ago, printfLine,
   canRestore, restores, resumeLine, needsCommand, resumeScriptPwsh,
 } from "../mods/revive/lib/core.js";
 import { POSIX_HARNESS } from "./helpers/platform.js";
@@ -15,6 +15,20 @@ import { POSIX_HARNESS } from "./helpers/platform.js";
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 const ID = "9e458eb4-72c3-41c2-88bf-2f7f79f3716f";
+
+test("native core resume profiles are recognized on POSIX and PowerShell", () => {
+  const file = "resume-7-0123456789abcdef0123456789abcdef.json";
+  assert.equal(coreResumeShell(["/bin/zsh", "-lic", '"$1" __resume "$2"; exec "$0" -li', "/bin/zsh", "/bin/hc", `/state/${file}`]), true);
+  assert.equal(coreResumeShell(["/bin/bash", "-ic", 'exec "$1" __resume "$2" --first', "/bin/bash", "/bin/hc", `/state/${file}`]), true);
+  assert.equal(coreResumeShell(["pwsh.exe", "-NoExit", "-Command", `prompt; & 'C:\\Program Files\\hc.exe' __resume 'C:\\state\\${file}'`]), true);
+  assert.equal(coreResumeShell(["powershell.exe", "-Command", `& 'C:\\hc.exe' __resume 'C:\\state\\${file}' --first; exit $LASTEXITCODE`]), true);
+  assert.equal(coreResumeShell(["zsh", "-l"]), false);
+  assert.equal(coreResumeShell(["pwsh", "-NoExit", "-Command", "function prompt { 'PS> ' }"]), false);
+  assert.equal(coreResumeShell(["zsh", "-ic", "claude --resume x"]), false);
+  assert.equal(coreResumeShell(["node", "__resume", file]), false);
+  assert.equal(coreResumeShell(["zsh", "-ic", "echo __resume"]), false);
+  assert.equal(coreResumeShell(), false);
+});
 const labels = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`revive.${k}`, String(v)]));
 
 test("agents are known by their report or their command line", () => {
