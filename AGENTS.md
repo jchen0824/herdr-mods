@@ -82,7 +82,7 @@ cd artifacts/cli/e2e && npm ci && npx playwright install chromium && npm test  #
   `demo.js`) are tested in `artifacts/test/` through kube's `herdr` stub.
 - `artifacts/cli/`: `herdr-artifact`, a Rust command-line program (not a mod). An agent publishes a
   file, or a dev server's page with `publish --url`, as an artifact with versions, a status and comment threads, kept in `~/.herdr/artifacts`; `send` types a comment
-  into the publishing agent's terminal through `hc`, and only when that terminal reports an agent
+  into the artifact's agent's terminal (the first publisher, or one chosen with `assign` or the review page's picker) through `hc`, and only when that terminal reports an agent
   status. `serve` is the review page in the browser (`server.rs`, `proxy.rs`, `http.rs`, `src/web/`),
   std only: the page and its API on one origin, artifacts on another, a proxy per dev server, on
   `127.0.0.1` and `--host` names only. It follows herdr-core's conventions (edition 2024,

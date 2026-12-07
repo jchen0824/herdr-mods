@@ -9,6 +9,7 @@ import { test, expect } from "@playwright/test";
 
 const BINARY = resolve(fileURLToPath(new URL("../target/debug/herdr-artifact", import.meta.url)));
 const TERMINAL = "t7";
+const OTHER = "t8";
 const PIN = 24;
 
 const scratch = mkdtempSync(join(tmpdir(), "herdr-artifact-e2e-"));
@@ -29,7 +30,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   writeFileSync(hc, `#!/bin/sh
-if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"},{"address":"t-shell"}]}'; exit 0; fi
+if [ "$1" = ls ]; then echo '{"terminals":[{"address":"${TERMINAL}","status":"idle"},{"address":"${OTHER}","name":"docs","status":"idle"},{"address":"t-shell"}]}'; exit 0; fi
 if [ -f '${slow}' ]; then sleep 4; fi
 printf '%s\\n' "$@" >> '${hcLog}'
 `);
@@ -334,3 +335,122 @@ for (const [terminal, reason] of [["t-gone", "its terminal was not found"], ["t-
     await page.keyboard.press("Escape");
   });
 }
+
+test("picking another agent in the comment box sends the comment to that terminal, and the strip names it", async ({ page }) => {
+  await openReview(page, [fileId]);
+  await expect(page.locator(".board .strip .meta")).toContainText(`agent ${TERMINAL}`);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  const picker = composer.getByLabel("Agent for comments");
+  await expect(picker.locator("option")).toHaveText([`${TERMINAL} (idle)`, `${OTHER} · docs (idle)`]);
+  await expect(picker).toHaveValue(TERMINAL);
+  await picker.selectOption(OTHER);
+  await expect(composer.getByRole("radio", { name: `Send to agent ${OTHER}` })).toHaveAttribute("aria-checked", "true");
+  await composer.locator("textarea").fill("Use the docs voice");
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText(`Sent to agent ${OTHER}.`);
+  await expect.poll(() => readFileSync(hcLog, "utf8")).toMatch(new RegExp(`send\\n${OTHER}\\n\\[Herdr artifact\\][^]*Use the docs voice`));
+  await expect(page.locator(".board .strip .meta")).toContainText(`agent ${OTHER} (idle)`);
+  expect(cli("show", fileId).recipient).toBe(OTHER);
+  await page.goto(review);
+  await expect(page.locator(`.item[data-id="${fileId}"] .by`)).toHaveText(`Agent ${OTHER}`);
+});
+
+test("with no agent running, the comment box says so and still saves a note on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/agents", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/artifacts/${fileId}`, async (route) => {
+    const json = await (await route.fetch()).json();
+    route.fulfill({ json: { ...json, agent: { terminal: OTHER, state: "gone" } } });
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await expect(composer.getByRole("radio", { name: "Send to agent" })).toBeDisabled();
+  await expect(composer.locator(".why")).toHaveText("Cannot send: its terminal was not found");
+  await expect(composer.getByLabel("Agent for comments")).toBeDisabled();
+  await expect(composer.getByLabel("Agent for comments")).toHaveText("No agent is running");
+  const box = await composer.boundingBox();
+  expect(box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  await saveComment(page, "A note while nobody runs", "Note");
+  await expect(page.locator(".thread", { hasText: "A note while nobody runs" })).toContainText("note");
+});
+
+const sends = () => readFileSync(hcLog, "utf8").split(/^send\n/m).filter(Boolean).map((s) => s.split("\n")[0] + " " + s);
+
+test("Send pressed while a newly picked agent is still being assigned reaches that agent, not the old one", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await page.route("**/api/artifacts/*/agent", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Picked just before sending");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText(`Sent to agent ${OTHER}.`);
+  const to = sends().filter((s) => s.includes("Picked just before sending")).map((s) => s.split(" ")[0]);
+  expect(to).toEqual([OTHER]);
+});
+
+test("Send pressed while an assignment fails sends nothing and keeps the comment", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await page.route("**/api/artifacts/*/agent", async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ status: 400, json: { error: "t8 is not running an agent now" } });
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Must not reach the old agent");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toContainText("Not sent: the agent was not changed: t8 is not running an agent now");
+  await expect(composer.locator("textarea")).toHaveValue("Must not reach the old agent");
+  expect(readFileSync(hcLog, "utf8")).not.toContain("Must not reach the old agent");
+  expect(cli("show", fileId).comments.some((c) => c.body === "Must not reach the old agent")).toBe(false);
+});
+
+async function pickWhileSlow(page, delay) {
+  const posted = [];
+  await page.route("**/api/artifacts/*/agent", async (route) => {
+    posted.push(route.request().postDataJSON().terminal);
+    await new Promise((r) => setTimeout(r, delay));
+    await route.continue();
+  });
+  await openReview(page, [fileId]);
+  await pinTarget(page, 0, "#buy");
+  return posted;
+}
+
+test("while an agent is being assigned, the menu and Note/Send are locked, so the picked agent is the recipient", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  const posted = await pickWhileSlow(page, 1500);
+  const composer = page.locator(".composer");
+  const picker = composer.getByLabel("Agent for comments");
+  await picker.selectOption(OTHER);
+  await expect(picker).toBeDisabled();
+  await expect(composer.getByRole("radio")).toHaveCount(2);
+  for (const radio of await composer.getByRole("radio").all()) await expect(radio).toBeDisabled();
+  await expect(composer.locator(".why")).toHaveText(`Assigning ${OTHER}…`);
+  await picker.evaluate((el, t) => { el.disabled = false; el.value = t; el.dispatchEvent(new Event("change")); }, TERMINAL);
+  await expect(picker).toBeEnabled();
+  await expect(picker).toHaveValue(OTHER);
+  await expect(composer.getByRole("radio", { name: `Send to agent ${OTHER}` })).toHaveAttribute("aria-checked", "true");
+  expect(posted).toEqual([OTHER]);
+  expect(cli("show", fileId).recipient).toBe(OTHER);
+});
+
+test("a Note chosen after an assignment finishes stays a note", async ({ page }) => {
+  cli("assign", fileId, TERMINAL);
+  await pickWhileSlow(page, 1000);
+  const composer = page.locator(".composer");
+  await composer.locator("textarea").fill("Keep this one as a note");
+  await composer.getByLabel("Agent for comments").selectOption(OTHER);
+  await expect(composer.getByRole("radio", { name: "Note" })).toBeDisabled();
+  await expect(composer.getByRole("radio", { name: "Note" })).toBeEnabled();
+  await composer.getByRole("radio", { name: "Note" }).click();
+  await composer.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("#foot")).toHaveText("Note saved.");
+  expect(readFileSync(hcLog, "utf8")).not.toContain("Keep this one as a note");
+  expect(cli("show", fileId).comments.find((c) => c.body === "Keep this one as a note").sent_to_agent).toBe(false);
+});

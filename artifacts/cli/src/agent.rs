@@ -1,6 +1,7 @@
 use std::process::Command;
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::model::{Anchor, Artifact, Comment, Kind};
 
@@ -63,25 +64,53 @@ pub fn type_and_submit(terminal: &str, text: &str) -> Result<(), String> {
     }
 }
 
-pub fn status(terminal: &str) -> TerminalState {
-    let listed = hc()
-        .args(["ls", "--json"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
-    let found = listed.as_ref().and_then(|l| l["terminals"].as_array()?.iter().find(|t| t["address"] == terminal));
-    match found {
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct RunningAgent {
+    pub address: String,
+    pub name: String,
+    pub status: String,
+}
+
+fn terminals() -> Result<Vec<Value>, String> {
+    let out = hc().args(["ls", "--json"]).output().map_err(|e| format!("cannot run hc: {e}"))?;
+    if !out.status.success() {
+        return Err("hc ls failed".into());
+    }
+    let listed: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("hc ls printed no JSON: {e}"))?;
+    Ok(listed["terminals"].as_array().cloned().unwrap_or_default())
+}
+
+fn state_in(terminals: &[Value], terminal: &str) -> TerminalState {
+    match terminals.iter().find(|t| t["address"] == terminal) {
         None => TerminalState::Gone,
         Some(t) => t["status"].as_str().map_or(TerminalState::NoAgent, |s| TerminalState::Agent(s.to_owned())),
     }
+}
+
+fn agents_in(terminals: &[Value]) -> Vec<RunningAgent> {
+    terminals
+        .iter()
+        .filter_map(|t| {
+            let address = t["address"].as_str()?;
+            let name = ["name", "where", "agent"].iter().find_map(|key| t[key].as_str()).unwrap_or(address);
+            Some(RunningAgent { address: address.into(), name: name.into(), status: t["status"].as_str()?.into() })
+        })
+        .collect()
+}
+
+pub fn status(terminal: &str) -> TerminalState {
+    state_in(&terminals().unwrap_or_default(), terminal)
+}
+
+pub fn running() -> Result<Vec<RunningAgent>, String> {
+    terminals().map(|t| agents_in(&t))
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use super::{TerminalState, message};
+    use super::{RunningAgent, TerminalState, agents_in, message, state_in};
     use crate::model::{Anchor, Artifact, Author, Comments, Draft, Fraction};
 
     #[test]
@@ -137,5 +166,22 @@ mod tests {
             serde_json::json!({ "state": "agent", "status": "working" })
         );
         assert_eq!(serde_json::to_value(TerminalState::NoAgent).unwrap(), serde_json::json!({ "state": "no_agent" }));
+    }
+
+    #[test]
+    fn only_terminals_that_report_an_agent_status_are_running_agents() {
+        let listed = [
+            serde_json::json!({ "address": "t1", "agent": "zsh" }),
+            serde_json::json!({ "address": "t7", "name": "pricing", "status": "idle" }),
+            serde_json::json!({ "address": "t8", "where": "site / 2", "status": "working" }),
+        ];
+        let agent = |address: &str, name: &str, status: &str| RunningAgent {
+            address: address.into(),
+            name: name.into(),
+            status: status.into(),
+        };
+        assert_eq!(agents_in(&listed), [agent("t7", "pricing", "idle"), agent("t8", "site / 2", "working")]);
+        assert_eq!(state_in(&listed, "t1"), TerminalState::NoAgent);
+        assert_eq!(state_in(&listed, "t9"), TerminalState::Gone);
     }
 }

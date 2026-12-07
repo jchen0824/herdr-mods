@@ -65,6 +65,13 @@ down it (selector: body > div > a)`. The pin is the point the person clicked; th
 was under it. The selector is how the page found it; the label and text are how you recognize it.
 The `Page:` line says which page the element is on. Two pages can have the same selector.
 
+## Who gets comments
+
+Comments go to the artifact's agent: the terminal that first published it, unless the person picked
+another running agent on the review page or someone ran `herdr-artifact assign <id> <terminal>`.
+`show` and `list` name it as `recipient`. Assign only a terminal that is running an agent; the
+command refuses any other. `assign <id> --publisher` goes back to the first publisher.
+
 A comment or reply that starts with a hyphen goes after `--`, so it is not read as an option:
 `herdr-artifact reply -- c_8f2a1b "- done, and the spacing too"`.
 
@@ -78,7 +85,8 @@ herdr-artifact comment <id> <body> [--pin X,Y --label L | --quote Q --line N]
 herdr-artifact reply <comment> <body> [--resolve]
 herdr-artifact resolve <comment> | reopen <comment>
 herdr-artifact status <id> working|ready|changes_requested|approved
-herdr-artifact send <comment>            # type a comment into the publishing agent's terminal
+herdr-artifact send <comment>            # type a comment into the artifact's agent
+herdr-artifact assign <id> <terminal> | --publisher   # choose which running agent gets its comments
 herdr-artifact serve [--port 7501]       # review pages for the person's browser, this computer only
 ```
 

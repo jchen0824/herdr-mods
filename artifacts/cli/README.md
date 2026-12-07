@@ -66,6 +66,8 @@ herdr-artifact list
 herdr-artifact show <artifact-id>
 herdr-artifact comment <artifact-id> "Name the free plan limit" --pin 0.5,0.25
 herdr-artifact send <comment-id>
+herdr-artifact assign <artifact-id> t8
+herdr-artifact assign <artifact-id> --publisher
 herdr-artifact reply <comment-id> "Changed the subheading."
 herdr-artifact publish site/pricing.html -m "Named the limit" --resolves <comment-id>
 herdr-artifact status <artifact-id> approved
@@ -83,14 +85,17 @@ herdr-artifact serve [--port 7501] [--host NAME]
 
 | Address | Shows |
 |---|---|
-| `/` | every artifact, newest first, with a search box; tick several to open them side by side |
+| `/` | every artifact, newest first, with the terminal that gets its comments and a search box; tick several to open them side by side |
 | `/review/<id>` | one artifact, filling the window, with its comments in a drawer |
 | `/review/<id>,<id>` | several artifacts side by side, with the drawer grouped by artifact |
 
 In Comment mode (`c` toggles it) a click drops a pin and opens a comment box, and the page's text
-cannot be selected. The comment is saved as a note, or sent to the agent that published the
-artifact. When it cannot be sent, the box says why: a person published the artifact, the agent's
-terminal was not found, or no agent runs in it. It records the page it was made on:
+cannot be selected. The comment is saved as a note, or sent to the artifact's agent. A menu beside
+that choice lists the terminals running an agent. Picking one makes it the artifact's agent: it
+gets this comment and later replies, and the strip above the page names it. When the comment cannot
+be sent, the box says why: a person published the artifact, the agent's terminal was not found, or
+no agent runs in it. With no agent running, the menu says so and the box only takes a note. It
+records the page it was made on:
 for a file, the file's path inside the folder it was published from (a page it links to counts);
 for a dev server, the path and query inside the app. A comment with no page, such as one made with
 `comment --pin`, is on the entry page. An artboard shows pins only for the page it is showing. The
@@ -126,7 +131,7 @@ Everything is under `~/.herdr/artifacts` (`HERDR_ARTIFACTS_HOME` moves it):
 
 | Path | Holds |
 |---|---|
-| `<id>/artifact.json` | title, source path, kind, status, the terminal that first published it (`first_publisher`), and the list of versions |
+| `<id>/artifact.json` | title, source path, kind, status, the terminal that first published it (`first_publisher`), the terminal chosen with `assign` if any (`assigned_terminal`), and the list of versions |
 | `<id>/v<n>/<file>` | the file as it was when version `n` was published |
 | `<id>/comments.json` | comment threads: anchor (with its page, for pins and elements), body, author (`person` or a terminal), whether `send` delivered it (`sent_to_agent`), replies, open or resolved, and the version that resolved it |
 
@@ -136,10 +141,23 @@ half of one.
 
 ## Sending to an agent
 
-`send` types the comment into the terminal that first published the artifact, with the commands to
-reply and to publish a fix. Text typed into a terminal is run by whatever is there, so `send` first
-asks `hc` whether that terminal reports an agent status. A terminal that is gone, or is a shell
-again, gets nothing: the comment stays saved and the command fails with the reason.
+`send` types the comment into the artifact's agent, with the commands to reply and to publish a fix.
+The artifact's agent is the terminal chosen with `assign`, or else the terminal that first published
+it. `show` and `list` name it as `recipient`. Text typed into a terminal is run by whatever is there,
+so `send` first asks `hc` whether that terminal reports an agent status. A terminal that is gone, or
+is a shell again, gets nothing: the comment stays saved and the command fails with the reason.
+
+`assign <id> <terminal>` changes the artifact's agent. It refuses, and changes nothing, unless `hc`
+reports an agent in that terminal. `assign <id> --publisher` goes back to the first publisher. An
+artifact a person published has no agent until one is assigned. Stores written before `assign`
+existed load unchanged.
+
+The review server lists running agents at `GET /api/agents` (address, name, status, from one
+`hc ls --json`) and assigns with `POST /api/artifacts/<id>/agent` and `{"terminal": "t8"}`, under the
+same guards as its other `POST`s.
+
+Tested: the CLI and the server against a stand-in `hc`, and the picker in Chromium. Not tested: the
+picker against a real Herdr with several agents, and Safari or Firefox.
 
 ## Limits
 
