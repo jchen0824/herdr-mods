@@ -174,6 +174,29 @@ test("a session without a config folder clears an older one's", POSIX_HARNESS, (
   assert.equal(set(calls())["revive.env"], "");
 });
 
+test("a compaction after a `cd` keeps the folder Claude Code's session started in", POSIX_HARNESS, () => {
+  const config = mkdtempSync(join(tmpdir(), "revive-claude-"));
+  mkdirSync(join(config, "projects", "-w"), { recursive: true });
+  writeFileSync(join(config, "projects", "-w", `${ID}.jsonl`), `${JSON.stringify({ type: "user", cwd: "/w" })}\n${JSON.stringify({ type: "user", cwd: "/elsewhere" })}\n`);
+  const { run, calls, set } = setup({ labels: { ...remembered, "revive.cwd": "/elsewhere" } });
+  run({ ...start, cwd: "/elsewhere", source: "compact" }, { env: { CLAUDE_CONFIG_DIR: config } });
+  assert.equal(set(calls())["revive.cwd"], "/w");
+});
+
+test("a new Claude Code session, with no transcript yet, is remembered in the payload's folder", POSIX_HARNESS, () => {
+  const config = mkdtempSync(join(tmpdir(), "revive-claude-"));
+  const { run, calls, set } = setup();
+  run({ ...start, cwd: "/w/app" }, { env: { CLAUDE_CONFIG_DIR: config } });
+  assert.equal(set(calls())["revive.cwd"], "/w/app");
+});
+
+test("a Claude Code session whose transcript can't be read keeps the folder already remembered", POSIX_HARNESS, () => {
+  const config = mkdtempSync(join(tmpdir(), "revive-claude-"));
+  const { run, calls, set } = setup({ labels: { ...remembered, "revive.cwd": "/w" } });
+  run({ ...start, cwd: "/elsewhere", source: "compact" }, { env: { CLAUDE_CONFIG_DIR: config } });
+  assert.equal(set(calls())["revive.cwd"], "/w");
+});
+
 test("the command line wins over a previous agent's report", POSIX_HARNESS, () => {
   const { run, calls, set } = setup({ app: "codex" });
   run(start);
@@ -670,6 +693,29 @@ test("omp's SessionStart is remembered with the command line its extension sends
   assert.equal(got["revive.session"], ID);
   assert.equal(got["revive.flags"], '["--model","opus"]');
   assert.equal(got["revive.transcript"], transcript);
+});
+
+test("check leaves a core OSC 7577 startup shell and its labels alone", POSIX_HARNESS, () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "revive-native-")));
+  const log = join(dir, "label.log");
+  writeFileSync(join(dir, "hc"), `#!/usr/bin/env node
+const [cmd, t] = process.argv.slice(2);
+if (cmd === "get") console.log(JSON.stringify({ address: t, state: "live", pid: 4242,
+  argv: ["/bin/zsh", "-l"],
+  labels: { "revive.agent": "pi", "revive.session": ${JSON.stringify(ID)}, "revive.shell": "1", "revive.cwd": ${JSON.stringify(dir)} } }));
+else require("node:fs").appendFileSync(${JSON.stringify(log)}, cmd + "\\n");
+`);
+  // Core intentionally projects its normal shell in `hc get`. Only the real
+  // process argv reveals that its profile is preparing the native resume.
+  writeFileSync(join(dir, "ps"), `#!/bin/sh
+echo '4242 1 Sat Oct 31 18:49:55 2026 /bin/zsh -lic "$1" __resume "$2"; exec "$0" -li /bin/zsh /bin/hc /state/resume-1-0123456789abcdef0123456789abcdef.json'
+`);
+  for (const bin of ["hc", "ps"]) chmodSync(join(dir, bin), 0o755);
+  const out = execFileSync(process.execPath, [ENGINE, "check", "--shell", "4242"], {
+    encoding: "utf8", env: { ...base, PATH: `${dir}:${process.env.PATH}`, REVIVE_HC: join(dir, "hc"), HC_TERMINAL_ID: "t1" },
+  });
+  assert.equal(out, "", "the core owns this resume");
+  assert.equal(existsSync(log), false, "Revive must not mark a native resume as its own");
 });
 
 test("check resumes into the folder's real path, and only hints at a session it can't resume by itself", POSIX_HARNESS, () => {

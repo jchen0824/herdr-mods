@@ -827,6 +827,18 @@ export const promptShell = (argv) => isShell(argv) && (["pwsh", "powershell", "c
     && (String(w).startsWith("--") ? w !== "--command" : !String(w).slice(1).includes("c"))));
 
 /**
+ * Core 0.1.23 loads a shell profile before its OSC 7577 resume helper. Do not
+ * prepare a second resume in that profile. `hc get` projects the normal shell;
+ * these are the real process arguments (ps may split the command on spaces).
+ */
+export function coreResumeShell(argv = []) {
+  if (!isShell(argv)) return false;
+  const line = argv.slice(1).join(" ");
+  return /(?:^|[\s"';&])__resume(?:[\s"';]|$)/.test(line)
+    && /resume-\d+-[0-9a-f]{32}\.json(?:[\s"';]|$)/.test(line);
+}
+
+/**
  * Whether a manual Resume may type into the foreground shell `fg` of a
  * terminal whose program is `terminalPid`: only a wrapper's idle child shell.
  * When the terminal's program is itself an interactive shell, any other shell

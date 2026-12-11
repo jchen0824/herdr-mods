@@ -9,7 +9,7 @@
 // the tests can run it under node.
 
 /** The installed version: the same as mod.json and package.json (test/version.test.js). */
-export const VERSION = "0.14.0";
+export const VERSION = "0.14.4";
 // herdr-mods: no daily check against upstream releases, which would replace this copy
 // (and its OpenCode support); upstream changes are merged here by hand.
 const CHECK = false;

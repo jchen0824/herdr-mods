@@ -6,7 +6,7 @@ Brings back the coding agent a Herdr terminal lost to a reboot or a herdr-core r
 
 ## Upstream
 
-This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum, MIT ([license](../licenses/dmazlum-herdr-revive-MIT.txt)), at upstream commit `beea20c` (v0.14.0, which adds the Antigravity CLI `agy` and Muse). This copy adds:
+This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum, MIT ([license](../licenses/dmazlum-herdr-revive-MIT.txt)), at upstream commit `aa67728` (v0.14.4). This copy adds:
 
 - **OpenCode.** A TUI plugin (`mods/revive/opencode/revive.js`) records the session the TUI shows, and Revive resumes it with `opencode --session <id>`. `revive.mjs install` puts it in `~/.config/opencode/herdr-revive/` and names it in `cli.json` (and `tui.jsonc` for OpenCode 1.x). It has no fork. `--auto` is left out of automatic resumes.
 - **A hooks-off Codex is not adopted once a later session has started in its folder**: it may be its own `/new` or `/clear`, which its command line can't tell apart from the first.
@@ -16,7 +16,9 @@ This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum
 
 ## Keeping up with upstream
 
-`revive/UPSTREAM.json` records the upstream commit this copy is based on. `make sync-revive` (or `node scripts/sync-revive.mjs [--ref <tag>]`) applies upstream's changes since then with a three-way merge, keeping this copy's own, and lists any conflicts. When git can't apply upstream's changes at all (upstream deleted a file this copy changed, say), it changes nothing, keeps the base and fails: merge those by hand. Upstream's README, LICENSE and `.github` aren't applied; the license is copied to `licenses/` when it changes.
+`revive/UPSTREAM.json` records the upstream commit this copy is based on. `make sync-revive` (or `node scripts/sync-revive.mjs [--ref <tag>]`) applies upstream's changes since then with a three-way merge, keeping this copy's own, and lists any conflicts. When git can't apply upstream's changes at all (upstream deleted a file this copy changed, say), it changes nothing, keeps the base and fails: merge those by hand. Upstream's README, CHANGELOG, LICENSE and `.github` aren't applied; the license is copied to `licenses/` when it changes.
+
+[CHANGELOG.md](CHANGELOG.md) lists what each sync changed in this copy, followed by upstream's release notes. Add an entry when a sync pull request brings in a new release.
 
 Every Monday the *Revive upstream* workflow does this for upstream's newest release and opens (or updates) a pull request on `chore/revive-upstream`: a draft when there are conflicts or `make check` fails. Run it by hand from the Actions tab, with any upstream ref.
 

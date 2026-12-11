@@ -1,8 +1,8 @@
 // Brings upstream herdr-revive's changes into revive/: the diff from the base recorded in
 // revive/UPSTREAM.json to the target (the newest release by default), applied with a three-way
 // merge, so this repo's own changes (OpenCode, the control-character check, the update check
-// off) stay. Upstream's README, LICENSE, .github and .gitignore are not applied: revive/ has its
-// own README, and the license is copied to licenses/ when it changes.
+// off) stay. Upstream's README, CHANGELOG, LICENSE, .github and .gitignore are not applied:
+// revive/ has its own README and CHANGELOG, and the license is copied to licenses/ when it changes.
 //
 //   node scripts/sync-revive.mjs [--ref <tag|branch|sha>] [--from <repository>] [--json]
 //
@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 
 const STATE = "revive/UPSTREAM.json";
 const LICENSE = "licenses/dmazlum-herdr-revive-MIT.txt";
-const SKIP = [".github", ".gitignore", "README.md", "LICENSE"];
+const SKIP = [".github", ".gitignore", "README.md", "CHANGELOG.md", "LICENSE"];
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
