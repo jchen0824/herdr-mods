@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, symlinkSync, lstatSync, statSync, realpathSync, copyFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readlinkSync, existsSync, mkdirSync, chmodSync, symlinkSync, lstatSync, statSync, realpathSync, copyFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { withHooks, hasHooks, withShellBlock, shellBlock, withCursorHooks, hasCursorHooks, withCopilotHooks, hasCopilotHooks, withAgyHooks, hasAgyHooks, engineWord } from "../mods/revive/revive.mjs";
 import { POSIX_HARNESS } from "./helpers/platform.js";
 
@@ -348,6 +348,41 @@ test("omp's extension is linked into ~/.omp/agent/extensions, and only that link
   assert.ok(!existsSync(link));
 });
 
+for (const key of ["pi", "omp"]) {
+  for (const relativeLink of [false, true]) {
+    test(`${key}'s dangling ${relativeLink ? "relative" : "absolute"} extension link is preserved with recovery instructions`, POSIX_HARNESS, () => {
+      const { home, run } = bareHome();
+      const dir = join(home, `.${key}`, "agent", "extensions");
+      mkdirSync(dir, { recursive: true });
+      const link = join(dir, "herdr-revive.ts");
+      // Even a destination shaped like an old Revive checkout isn't ownership
+      // evidence once its contents are gone. Unrelated links must survive too.
+      const missing = relativeLink ? join(home, "another tool", "extension.ts") : join(home, "old checkout", "mods", "revive", key, "revive.ts");
+      const destination = relativeLink ? relative(dir, missing) : missing;
+      symlinkSync(destination, link);
+      const before = lstatSync(link);
+      const env = { ...process.env, HOME: home, USERPROFILE: home, SHELL: "/bin/bash", REVIVE_PLATFORM: "darwin" };
+      delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME; delete env.ZDOTDIR;
+      const r = spawnSync(process.execPath, [ENGINE, "install", "--bash", "--no-codex"], { encoding: "utf8", env });
+      assert.equal(r.status, 0);
+      assert.ok(r.stderr.includes(`${link} is a dangling symlink to ${JSON.stringify(destination)}`));
+      assert.match(r.stderr, /can't verify that it owns this .* extension link and won't replace it/);
+      assert.match(r.stderr, /Check its destination; if it is a stale Revive link, remove only this symlink and run revive\.mjs install again/);
+      assert.equal(readlinkSync(link), destination);
+      assert.equal(lstatSync(link).ino, before.ino, "the link wasn't replaced");
+      assert.ok(!existsSync(missing), "the destination wasn't created");
+      assert.ok(readFileSync(join(home, ".bash_profile"), "utf8").includes("herdr-revive"), "the rest is still installed");
+      assert.equal(JSON.parse(run("doctor"))[key], false);
+      // Following the diagnostic, after checking ownership, unblocks install.
+      unlinkSync(link);
+      assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+      assert.match(run("install", "--no-shell", "--no-codex"), /herdr-revive\.ts/);
+      assert.equal(realpathSync(link), realpathSync(`mods/revive/${key}/revive.ts`));
+      assert.equal(JSON.parse(run("doctor"))[key], true);
+    });
+  }
+}
+
 test("a pi extension placed by something else is left alone", POSIX_HARNESS, () => {
   const { home, run } = bareHome();
   const dir = join(home, ".pi", "agent", "extensions");
@@ -533,7 +568,7 @@ test("a CLI in ~/.local/bin counts even when PATH doesn't have it", () => {
 });
 
 test("uninstall still cleans an agent whose CLI is gone", () => {
-  const { home, bin, run, json } = agentsHome({ factory: false });
+  const { bin, run, json } = agentsHome({ factory: false });
   run("install", "--no-shell");
   rmSync(join(bin, "cursor-agent"));
   run("uninstall");
@@ -775,7 +810,7 @@ test("agy hooks add a revive group with SessionStart and Stop beside other group
 });
 
 test("agy hooks install into ~/.gemini/config/hooks.json, respect --no-agy, and require agy CLI", () => {
-  const { home, run, json } = agentsHome({ factory: false, cursor: false, agy: true });
+  const { run, json } = agentsHome({ factory: false, cursor: false, agy: true });
   run("install", "--no-shell");
   const hooks = json(".gemini", "config", "hooks.json");
   assert.ok(hasAgyHooks(hooks));
@@ -797,4 +832,34 @@ test("agy hooks install into ~/.gemini/config/hooks.json, respect --no-agy, and 
   noCli.run("install", "--no-shell");
   assert.ok(!existsSync(join(noCli.home, ".gemini", "config", "hooks.json")));
   assert.equal(JSON.parse(noCli.run("doctor")).agy, null);
+});
+
+test("Grok's compatibility hooks use the home settings even with a Claude config override", POSIX_HARNESS, () => {
+  const home = mkdtempSync(join(tmpdir(), "revive-grok-"));
+  const claude = join(home, "claude-override");
+  const bin = join(home, ".local", "bin");
+  mkdirSync(claude);
+  mkdirSync(bin, { recursive: true });
+  const grok = join(bin, "grok");
+  writeFileSync(grok, "#!/bin/sh\n", { mode: 0o755 });
+  const override = join(claude, "settings.json");
+  const settings = join(home, ".claude", "settings.json");
+  writeFileSync(override, JSON.stringify(withHooks({ theme: "dark" })));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claude };
+  const run = (...args) => execFileSync(process.execPath, [ENGINE, ...args], { encoding: "utf8", env });
+
+  assert.equal(JSON.parse(run("doctor")).claude, true);
+  assert.equal(JSON.parse(run("doctor")).grok, false);
+  run("install", "--no-shell");
+  for (const file of [settings, override]) {
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    assert.ok(hasHooks(doc));
+    assert.equal(doc.hooks.SessionStart.length, 1);
+  }
+  assert.equal(JSON.parse(run("doctor")).grok, true);
+  assert.match(run("install", "--no-shell"), /^Nothing to change\./);
+  rmSync(grok);
+  run("uninstall", "--no-shell");
+  assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")), {});
+  assert.deepEqual(JSON.parse(readFileSync(override, "utf8")), { theme: "dark" });
 });
