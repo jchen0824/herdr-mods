@@ -9,7 +9,7 @@
 
 export const PREFIX = "revive.";
 // `ended` is no longer written; it stays here so clearing removes it from older records.
-export const KEYS = ["agent", "session", "cwd", "flags", "env", "needs", "transcript", "shell", "since", "at", "ended", "resumed", "failed", "auto", "restore"];
+export const KEYS = ["agent", "session", "cwd", "flags", "env", "needs", "transcript", "shell", "since", "foreground", "at", "ended", "resumed", "failed", "auto", "restore"];
 
 /**
  * How an agent's SessionEnd reason is taken: "ignore" (the same process starts
@@ -92,6 +92,31 @@ export function codexPrompt(argv = []) {
   }
   if (words.length !== 1 || CODEX_COMMANDS.has(words[0])) return null;
   return words[0].trim() ? words[0] : null;
+}
+
+/** The explicit session selector of an interactive Codex resume. */
+export function codexResumeSession(argv) {
+  // A terminal may run a single, literal resume through fish -ic or sh -c.
+  // Do not interpret compound commands, substitutions or quoted arguments.
+  if (argv.length === 3 && isShell(argv) && /^-[il]*c$/.test(argv[1])) {
+    return /^\s*codex\s+resume\s+([a-f0-9-]{36})\s*$/i.exec(argv[2])?.[1] ?? null;
+  }
+  let start = argsStart("codex", argv);
+  if (start === 1 && argv.length > 1 && INTERPRETERS.includes(base(argv[0]))) start = 2;
+  const words = [];
+  for (let i = start; i < argv.length; i++) {
+    const word = argv[i];
+    if (word === "--") { words.push(...argv.slice(i + 1)); break; }
+    if (word === "--last") return null;
+    if (!word.startsWith("-")) { words.push(word); continue; }
+    if (word === "-i" || word === "--image" || word.startsWith("--image=") || /^-i./.test(word)) return null;
+    if (CODEX_SWITCHES.has(word) || word === "--all") continue;
+    if (CODEX_VALUE_FLAGS.has(word)) { i++; continue; }
+    if (word.startsWith("--") && CODEX_VALUE_FLAGS.has(word.split("=", 1)[0]) && word.includes("=")) continue;
+    if (!word.startsWith("--") && word.length > 2 && CODEX_VALUE_FLAGS.has(word.slice(0, 2))) continue;
+    return null;
+  }
+  return words[0] === "resume" ? words[1] ?? null : null;
 }
 
 /**
@@ -199,6 +224,12 @@ export const AGENTS = {
     apps: ["codex"],
     resume: (id, flags) => ["codex", "resume", ...flags, id],
     fork: (id, flags) => ["codex", "fork", ...flags, id],
+    worktreeFork: {
+      version: "0.177.3",
+      verifiedInHerdr: true, // See the isolated Herdr Core test in RECIPE.md.
+      argv: (fork, folder) => [...fork.slice(0, -1), "--cd", folder,
+        ...(fork.includes("--no-daemon") ? [] : ["--no-daemon"]), fork.at(-1)],
+    },
     end: claudeEnd,
     env: ["CODEX_HOME"],
     oneShot: codexOneShot,
@@ -474,6 +505,38 @@ export const AGENTS = {
       "--mode": unless("plan"),
     },
   },
+  // Grok CLI, checked against grok 1.0.92 on macOS. It runs the
+  // hooks in ~/.claude/settings.json (Claude Code compatibility, after folder
+  // trust), so the hook Revive installs for Claude Code records it too; its
+  // input names the session `sessionId`. `--resume <id>` reuses the session id,
+  // `--fork-session` copies it. Its SessionEnd reasons aren't documented, so
+  // they are settled by whether the terminal outlived Grok, as for Muse.
+  grok: {
+    name: "Grok",
+    bin: "grok",
+    apps: ["grok"],
+    argv0Only: true,
+    resume: (id, flags) => ["grok", ...flags, "--resume", id],
+    fork: (id, flags) => ["grok", ...flags, "--resume", id, "--fork-session"],
+    end: () => "settle",
+    env: ["GROK_HOME"],
+    oneShot: grokOneShot,
+    carry: {
+      "--always-approve": 0,
+      "-m": 1,
+      "--model": 1,
+      "--reasoning-effort": 1,
+      "--permission-mode": 1,
+      "--sandbox": NAME,
+      // Grok can resolve even a bare agent name as a file in the resume folder.
+    },
+    unattended: {
+      "--always-approve": true,
+      "--permission-mode": unless("default", "plan", "dontAsk"),
+      // Keep only the most restrictive built-in; custom names can select project profiles.
+      "--sandbox": unless("strict"),
+    },
+  },
   // Muse, checked against muse 1.4.24 on macOS: its hooks come from a plugin
   // bundle (see revive.mjs), and get Claude Code's input. SessionStart fires
   // at a session's first answer (source "startup") and at the first message
@@ -539,8 +602,49 @@ export const AGENTS = {
   },
 };
 
+<<<<<<< ours
 /** OpenCode's subcommands that run once and quit, or start no TUI (`mini` has no plugins). */
 const OPENCODE_COMMANDS = new Set(["upgrade", "update", "uninstall", "acp", "api", "debug", "auth", "mcp", "plugin", "models", "stats", "mini", "run", "session", "service", "reload", "pair", "serve", "export", "import", "github", "web", "agent"]);
+=======
+const GROK_BATCH_FLAGS = new Set(["--single", "--print", "--prompt-file", "--prompt-json", "--output-format"]);
+const GROK_VALUE_FLAGS = new Set([
+  "--model", "--reasoning-effort", "--effort", "--permission-mode", "--sandbox", "--agent",
+  "--session-id", "--load", "--cwd", "--worktree-ref", "--ref",
+  "--allow", "--allowedTools", "--deny", "--disallowedTools", "--tools", "--add-dir",
+  "--rules", "--append-system-prompt", "--system-prompt-override", "--system-prompt",
+  "--system-prompt-file", "--json-schema", "--debug-file", "--leader-socket",
+]);
+const GROK_OPTIONAL_VALUE_FLAGS = new Set(["--resume", "--worktree"]);
+
+/** Identify batch runs without interpreting an option's argument or the trailing prompt as a flag. */
+function grokOneShot(args) {
+  let sawPrompt = false;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "--") break;
+    if (word.startsWith("--")) {
+      const [flag, value] = word.split("=", 2);
+      if (GROK_BATCH_FLAGS.has(flag)) return true;
+      if (value === undefined && args[i + 1] !== "--" &&
+          (GROK_VALUE_FLAGS.has(flag) || (GROK_OPTIONAL_VALUE_FLAGS.has(flag) && !args[i + 1]?.startsWith("-")))) i++;
+    } else if (word.startsWith("-") && word !== "-") {
+      // A short option taking a value consumes the rest of its group, if present.
+      const options = word.slice(1);
+      for (const [j, short] of [...options].entries()) {
+        if (short === "p") return true;
+        if (!"msrw".includes(short)) continue;
+        if (j === options.length - 1 && args[i + 1] !== "--" &&
+            ("ms".includes(short) || !args[i + 1]?.startsWith("-"))) i++;
+        break;
+      }
+    } else {
+      if (!sawPrompt && word === "agent") return true;
+      sawPrompt = true;
+    }
+  }
+  return false;
+}
+>>>>>>> theirs
 
 /** Muse's subcommands that run once and quit, with no session to resume (`muse resume` is not one). */
 const MUSE_COMMANDS = new Set(["exec", "config", "export", "trace", "model-profile", "skills", "voice", "plugins", "sandbox", "schema", "serve", "mxp", "attach", "acp", "session-message", "sessions", "mcp", "auth", "login", "logout", "usage", "init"]);
@@ -630,7 +734,8 @@ export function hookPayload(payload) {
   const transcript = p.transcript_path ?? p.transcriptPath;
   return {
     event: name ? name[0].toUpperCase() + name.slice(1) : null,
-    session: p.session_id ?? p.conversation_id ?? p.conversationId ?? null,
+    // Grok sends `sessionId` beside Claude Code's `hook_event_name`; Copilot's camelCase hooks have no such key and stay unread.
+    session: p.session_id ?? (p.hook_event_name ? p.sessionId : undefined) ?? p.conversation_id ?? p.conversationId ?? null,
     cwd: p.cwd || roots[0] || null,
     reason: p.reason ?? null,
     transcript: typeof transcript === "string" ? transcript : null,
@@ -827,6 +932,18 @@ export const promptShell = (argv) => isShell(argv) && (["pwsh", "powershell", "c
     && (String(w).startsWith("--") ? w !== "--command" : !String(w).slice(1).includes("c"))));
 
 /**
+ * Core 0.1.23 loads a shell profile before its OSC 7577 resume helper. Do not
+ * prepare a second resume in that profile. `hc get` projects the normal shell;
+ * these are the real process arguments (ps may split the command on spaces).
+ */
+export function coreResumeShell(argv = []) {
+  if (!isShell(argv)) return false;
+  const line = argv.slice(1).join(" ");
+  return /(?:^|[\s"';&])__resume(?:[\s"';]|$)/.test(line)
+    && /resume-\d+-[0-9a-f]{32}\.json(?:[\s"';]|$)/.test(line);
+}
+
+/**
  * Whether a manual Resume may type into the foreground shell `fg` of a
  * terminal whose program is `terminalPid`: only a wrapper's idle child shell.
  * When the terminal's program is itself an interactive shell, any other shell
@@ -840,7 +957,11 @@ export function idleWrappedShell(table, fg, terminalPid) {
   return ownShell(table, fg.pid, terminalPid).own;
 }
 
-/** Session ids are UUIDs (Droid's docs show `session-abc123`); anything else is refused rather than quoted. */
+/** Only the UUID selectors of these agents are case insensitive. */
+export const canonicalSession = (agent, id) => (agent === "claude" || agent === "codex") && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+    ? id.toLowerCase() : id;
+export const sessionIdentity = (agent, id) => `${agent}:${canonicalSession(agent, id)}`;
+
 export const validId = (id) => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id);
 
 export const shortId = (id) => (id ? String(id).slice(0, 8) : "");
@@ -984,11 +1105,13 @@ export function needsOf(key, argv = [], env = {}) {
   return [...set, ...flags];
 }
 
-/** A terminal's labels as a record, or null when it carries no session. */
+const FORGOTTEN = "forgotten.";
+
+/** A terminal's labels as a record, or null when it carries no remembered session. */
 export function readRecord(labels) {
   const get = (k) => labels?.[PREFIX + k];
   const session = get("session");
-  if (!session) return null;
+  if (!session || get(FORGOTTEN + session) === "1") return null;
   const agent = AGENTS[get("agent")];
   const needs = new Set();
   let flags = [];
@@ -1019,6 +1142,7 @@ export function readRecord(labels) {
     transcript: get("transcript") || null,
     shell: num(get("shell")),
     since: get("since") || null,
+    foreground: get("foreground") || null,
     at: num(get("at")),
     resumed: num(get("resumed")),
     failed: num(get("failed")),
@@ -1030,6 +1154,15 @@ export function readRecord(labels) {
 /** `k=v` arguments for `hc label`. A null or "" value removes that label. */
 export function labelArgs(fields) {
   return Object.entries(fields).map(([k, v]) => `${PREFIX}${k}=${v === null || v === undefined ? "" : v}`);
+}
+
+/** Mark only this session as forgotten, without modifying the terminal's current record. */
+export const forgetArgs = (session) => labelArgs({ [FORGOTTEN + session]: "1" });
+
+/** Remember a session and remove any forget markers already on the terminal. */
+export function recordArgs(fields, labels) {
+  const forgotten = Object.keys(labels ?? {}).filter((key) => key.startsWith(PREFIX + FORGOTTEN));
+  return [...labelArgs(fields), ...forgotten.map((key) => key + "=")];
 }
 
 /**

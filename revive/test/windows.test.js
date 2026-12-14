@@ -6,7 +6,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -178,6 +179,20 @@ test("Windows command lines split the way programs read them", () => {
   assert.deepEqual(splitCommandLine("  a\t b  "), ["a", "b"]);
   assert.deepEqual(splitCommandLine(""), []);
   assert.deepEqual(splitCommandLine(null), []);
+});
+
+test("without getuid a kept Codex terminal uses only the Windows process table for liveness", () => {
+  // Isolate process.platform and builtin stubs so this runs on every host.
+  const preload = new URL("./helpers/windows-inventory.js", import.meta.url).href;
+  for (const state of ["live", "gone"]) {
+    const output = execFileSync(process.execPath, ["--import", preload, ENGINE, "list", "--focus", "t1"], {
+      encoding: "utf8", env: { ...process.env, TEST_FOREGROUND: state },
+    });
+    const [entry] = JSON.parse(output).entries;
+    assert.equal(entry.live, state === "live" ? "codex" : null);
+    assert.ok(!("native" in entry));
+    assert.equal(entry.rec, null);
+  }
 });
 
 test("Win32_Process rows become the same table as ps's", () => {
@@ -459,6 +474,44 @@ for (const shell of POWERSHELLS) {
 }
 
 // ── install ─────────────────────────────────────────────────────────────────
+
+test("PowerShell profile discovery preserves Japanese Documents paths for each shell (#91)", async (t) => {
+  const home = temp("profile-query");
+  const profiles = Object.fromEntries(["pwsh", "powershell"].map((kind) => [kind,
+    join(home, "OneDrive", "ドキュメント", kind === "pwsh" ? "PowerShell" : "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1")]));
+  const original = childProcess.execFileSync;
+  const calls = [];
+  for (const key of ["REVIVE_PWSH_PROFILE", "REVIVE_POWERSHELL_PROFILE"]) {
+    const before = process.env[key];
+    delete process.env[key];
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+  }
+  // A fresh module keeps the profile cache separate from other tests.
+  const { psProfile } = await import(`${pathToFileURL(ENGINE).href}?profile-query`);
+  childProcess.execFileSync = (bin, args, options) => {
+    calls.push(bin);
+    const script = args.includes("-EncodedCommand")
+      ? Buffer.from(args.at(-1), "base64").toString("utf16le") : args.at(-1);
+    assert.match(script, /\$PROFILE\.CurrentUserCurrentHost/);
+    // Simulate 5.1: CP932 bytes unless the script selects UTF-8 before printing.
+    const utf8 = script.indexOf("[Console]::OutputEncoding = [Text.Encoding]::UTF8");
+    const documents = utf8 >= 0 && utf8 < script.indexOf("$PROFILE")
+      ? Buffer.from("ドキュメント", "utf8") : Buffer.from("8368834c8385838183938367", "hex");
+    const path = profiles[bin].replace("ドキュメント", documents.toString(options.encoding));
+    return `${path}\r\n`;
+  };
+  syncBuiltinESMExports();
+  try {
+    for (const kind of ["pwsh", "powershell"]) {
+      assert.equal(psProfile(kind), profiles[kind]);
+      assert.equal(psProfile(kind), profiles[kind], "the result is cached per shell");
+    }
+    assert.deepEqual(calls, ["pwsh", "powershell"], "each executable is queried for its own profile");
+  } finally {
+    childProcess.execFileSync = original;
+    syncBuiltinESMExports();
+  }
+});
 
 /** A temporary home and PowerShell profiles; the engine runs with them only. */
 function winHome({ pi = false } = {}) {
