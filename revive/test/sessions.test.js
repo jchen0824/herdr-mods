@@ -4,10 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentDirs, claudeProject, claudeStartFolder, findSession, sessionDir } from "../mods/revive/lib/sessions.js";
+import { agentDirs, claudeProject, claudeStartFolder, codexConversation, findSession, savedCodexFork, sessionDir } from "../mods/revive/lib/sessions.js";
+import { POSIX_HARNESS } from "./helpers/platform.js";
 import { codexPrompt } from "../mods/revive/lib/core.js";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -116,8 +117,46 @@ const rollout = (dirs, { id, cwd = CWD, start = T0 + 3_000, message = "fix the b
   const file = join(dir, `rollout-x-${id}.jsonl`);
   writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   at(file, written);
+  return file;
 };
 const codexArgv = (prompt) => ["node", "/npm/codex/bin/codex.js", "--no-daemon", "-c", "features.hooks=false", ...(prompt ? [prompt] : [])];
+
+test("Codex conversation verification skips a symlinked rollout but reads a regular file", POSIX_HARNESS, () => {
+  const dirs = agentDirs({ CODEX_HOME: home() });
+  const path = rollout(dirs, { id: A });
+  const target = join(dirs.codex, "conversation.jsonl");
+  renameSync(path, target);
+  symlinkSync(target, path);
+  assert.equal(codexConversation(A, { dirs }), null);
+  rollout(dirs, { id: A, start: T0 + 86_400_000 });
+  assert.equal(codexConversation(A, { dirs }).id, A);
+});
+
+test("a saved Codex fork needs one distinct child matching the source, folder and filename", () => {
+  const dirs = agentDirs({ HOME: home() });
+  const folder = join(dirs.codex, "fork");
+  const day = join(dirs.codex, "sessions", "2026", "10", "31");
+  mkdirSync(day, { recursive: true });
+  const save = (fileId, id, parent, cwd, written = T0) => {
+    const file = join(day, `rollout-test-${fileId}.jsonl`);
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id, cwd, forked_from_id: parent } }) + "\n");
+    at(file, written);
+  };
+  const find = () => savedCodexFork(A, folder, T0, dirs);
+  save(A, A, A, folder);
+  save(B, B, A, join(folder, "other"));
+  save(C, C, B, folder);
+  assert.equal(find(), null);
+  save(B, C, A, folder);
+  assert.equal(find(), null);
+  save(B, B, A, folder, T0 - 60_000);
+  assert.equal(find(), null);
+  assert.equal(savedCodexFork(A, folder, undefined, dirs), B, "older journals have no launch time");
+  save(B, B, A, folder);
+  assert.equal(find(), B);
+  save(C, C, A, folder);
+  assert.equal(find(), null, "ambiguous records must not complete a request");
+});
 
 test("codex: the one rollout in the folder, started since the process, whose first message is on its command line", () => {
   const dirs = agentDirs({ HOME: home() });
@@ -161,6 +200,29 @@ test("codex: a profile, model or config value is never taken for the first messa
     ["node", "/npm/codex/bin/codex.js", "-C", "/x", "--sandbox", "work"],
   ]) assert.equal(findSession("codex", { dirs, cwd: CWD, startedMs: T0, argv }), null, argv.join(" "));
   assert.equal(findSession("codex", { dirs, cwd: CWD, startedMs: T0, argv: ["codex", "-p", "dev", "work"] }), A);
+});
+
+test("codex: an explicitly resumed saved conversation is matched by id in its original folder", () => {
+  const dirs = agentDirs({ HOME: home() });
+  const old = T0 - 30 * 24 * 60 * 60_000;
+  rollout(dirs, { id: A, start: old, message: "old task", written: old + 1_000 });
+  rollout(dirs, { id: C, start: old, message: null, written: old + 1_000 });
+  const other = join(home(), "elsewhere");
+  const find = (argv, extra = {}) => findSession("codex", { dirs, cwd: CWD, startedMs: T0, argv, ...extra });
+  assert.equal(find(["codex", "resume", "--no-daemon", A]), A);
+  assert.equal(find(["codex", "resume", A]), A);
+  assert.equal(find(["node", "/npm/codex/bin/codex.js", "resume", "--no-daemon", A]), A, "npm launcher");
+  assert.equal(find(["codex", "resume", "--no-daemon", A.toUpperCase()]), A, "canonical id");
+  assert.equal(find(["codex", "resume", "--no-daemon", A], { startedMs: null }), A, "no start window for an explicit id");
+  assert.equal(find(["codex", "resume", "--no-daemon", B]), null, "no saved conversation");
+  assert.equal(find(["codex", "resume", "--no-daemon", C]), null, "a rollout without a message");
+  assert.equal(find(["codex", "resume", "--last"]), null, "no explicit id");
+  assert.equal(find(["codex", "resume"]), null);
+  // The saved conversation must be in the folder the live process runs in.
+  assert.equal(find(["codex", "resume", "--no-daemon", A], { cwd: other }), null);
+  const mismatched = agentDirs({ HOME: home() });
+  rollout(mismatched, { id: A, cwd: other, start: old, message: "other folder" });
+  assert.equal(findSession("codex", { dirs: mismatched, cwd: CWD, startedMs: T0, argv: ["codex", "resume", "--no-daemon", A] }), null);
 });
 
 test("codex: the prompt on the command line, and none when it can't be told", () => {
@@ -310,4 +372,18 @@ test("claude: no transcript, or one that doesn't say its folder, is not resumabl
   transcript(dirs, "-x", C, [{ type: "mode" }, { cwd: "x" }]);
   assert.match(claudeStartFolder({ dirs, session: C }).why, /doesn't say which folder/, "relative");
   assert.match(claudeStartFolder({ dirs, session: "bad id", cwd: CWD }).why, /malformed/);
+});
+
+test("Grok's session is the one active_sessions.json lists for its process", () => {
+  const h = home();
+  mkdirSync(join(h, ".grok"), { recursive: true });
+  writeFileSync(join(h, ".grok", "active_sessions.json"), JSON.stringify([
+    { session_id: A, pid: 4242, cwd: "/w" },
+    { session_id: B, pid: 77, cwd: "/w" },
+  ]));
+  const dirs = agentDirs({ HOME: h });
+  assert.equal(findSession("grok", { dirs, pid: 4242 }), A);
+  assert.equal(findSession("grok", { dirs, pid: 1 }), null);
+  assert.equal(findSession("grok", { dirs: agentDirs({ HOME: home() }), pid: 4242 }), null);
+  assert.equal(agentDirs({ HOME: h, GROK_HOME: "/g" }).grok, "/g");
 });

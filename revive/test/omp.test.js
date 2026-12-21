@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, exis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { exitRecorded } from "../mods/revive/lib/extension.js";
 import { agentKey, carriedFlags, command, hookPayload, isOneShot, readRecord, canFork, needsOf, shouldResume } from "../mods/revive/lib/core.js";
 import { vetRecord } from "../mods/revive/revive.mjs";
 import { POSIX_HARNESS } from "./helpers/platform.js";
@@ -16,7 +17,7 @@ const FILE = `/h/.omp/agent/sessions/-w/2026-01-01T00-00-00-000Z_${ID}.jsonl`;
 let copies = 0;
 
 /** The extension and its helper in a mod folder of its own, loaded into a fake omp. */
-async function load(t, env = { HC_TERMINAL_ID: "t1" }) {
+async function load(t, env = { HC_TERMINAL_ID: "t1" }, { delayEnd = 0 } = {}) {
   const mod = mkdtempSync(join(tmpdir(), "revive-omp-"));
   mkdirSync(join(mod, "omp"));
   mkdirSync(join(mod, "lib"));
@@ -24,7 +25,9 @@ async function load(t, env = { HC_TERMINAL_ID: "t1" }) {
   writeFileSync(join(mod, "package.json"), '{ "type": "module" }\n');
   writeFileSync(join(mod, "revive.mjs"), `import fs from "node:fs";
 let text = ""; for await (const c of process.stdin) text += c;
-fs.appendFileSync(${JSON.stringify(join(mod, "log"))}, JSON.stringify([process.argv.slice(2), JSON.parse(text)]) + "\\n");
+const payload = JSON.parse(text);
+if (payload.hook_event_name === "SessionEnd") await new Promise(r => setTimeout(r, ${delayEnd}));
+fs.appendFileSync(${JSON.stringify(join(mod, "log"))}, JSON.stringify([process.argv.slice(2), payload]) + "\\n");
 `);
   const file = join(mod, "omp", `revive-${copies++}.ts`);
   copyFileSync("mods/revive/omp/revive.ts", file);
@@ -41,7 +44,7 @@ fs.appendFileSync(${JSON.stringify(join(mod, "log"))}, JSON.stringify([process.a
     if (saved === undefined) delete process.env.HC_TERMINAL_ID; else process.env.HC_TERMINAL_ID = saved;
   }
   const log = () => (existsSync(join(mod, "log")) ? readFileSync(join(mod, "log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
-  return { handlers, log };
+  return { handlers, log, mod };
 }
 
 const ctx = (mode = "tui", file = FILE, id = ID) => ({
@@ -110,6 +113,20 @@ test("omp ended by a signal keeps its session", async (t) => {
     await done;
     assert.deepEqual(omp.log().map(([, p]) => p.hook_event_name), ["SessionStart"], signal);
   }
+});
+
+test("omp's actual shutdown handler records /exit before a slow cleanup can time out (#86)", async (t) => {
+  const omp = await load(t, { HC_TERMINAL_ID: "t1" }, { delayEnd: 4000 });
+  if (!omp) return;
+  const transcript = join(omp.mod, "session.jsonl");
+  writeFileSync(transcript, "{}\n");
+  const context = ctx("tui", transcript);
+  omp.handlers.session_start({}, context);
+  const before = Date.now();
+  await omp.handlers.session_shutdown({}, context);
+  assert.ok(Date.now() - before < 2000, "omp's two-second handler budget is met");
+  assert.equal(exitRecorded({ agent: "omp", session: ID, transcript }, "t1"), true);
+  assert.equal(omp.log().some(([, p]) => p.hook_event_name === "SessionEnd"), false);
 });
 
 test("a session switched inside omp is recorded like a start", async (t) => {
