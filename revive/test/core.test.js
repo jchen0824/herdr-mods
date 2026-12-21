@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AGENTS, agentKey, needsOf, needsHint, carriedFlags, isOneShot, validId, command, shQuote, shJoin, readRecord, labelArgs, clearArgs,
-  stateOf, shouldResume, ownShell, isShell, promptShell, idleWrappedShell, resumeScript, attendedFlags, ago, printfLine,
-  canRestore, restores, resumeLine, needsCommand, resumeScriptPwsh,
+  stateOf, shouldResume, ownShell, isShell, promptShell, coreResumeShell, idleWrappedShell, resumeScript, attendedFlags, ago, printfLine,
+  canRestore, restores, resumeLine, needsCommand, resumeScriptPwsh, greetsInline, typingAgentKey, resumedArgs,
 } from "../mods/revive/lib/core.js";
 import { POSIX_HARNESS } from "./helpers/platform.js";
 
@@ -15,6 +15,20 @@ import { POSIX_HARNESS } from "./helpers/platform.js";
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 const ID = "9e458eb4-72c3-41c2-88bf-2f7f79f3716f";
+
+test("native core resume profiles are recognized on POSIX and PowerShell", () => {
+  const file = "resume-7-0123456789abcdef0123456789abcdef.json";
+  assert.equal(coreResumeShell(["/bin/zsh", "-lic", '"$1" __resume "$2"; exec "$0" -li', "/bin/zsh", "/bin/hc", `/state/${file}`]), true);
+  assert.equal(coreResumeShell(["/bin/bash", "-ic", 'exec "$1" __resume "$2" --first', "/bin/bash", "/bin/hc", `/state/${file}`]), true);
+  assert.equal(coreResumeShell(["pwsh.exe", "-NoExit", "-Command", `prompt; & 'C:\\Program Files\\hc.exe' __resume 'C:\\state\\${file}'`]), true);
+  assert.equal(coreResumeShell(["powershell.exe", "-Command", `& 'C:\\hc.exe' __resume 'C:\\state\\${file}' --first; exit $LASTEXITCODE`]), true);
+  assert.equal(coreResumeShell(["zsh", "-l"]), false);
+  assert.equal(coreResumeShell(["pwsh", "-NoExit", "-Command", "function prompt { 'PS> ' }"]), false);
+  assert.equal(coreResumeShell(["zsh", "-ic", "claude --resume x"]), false);
+  assert.equal(coreResumeShell(["node", "__resume", file]), false);
+  assert.equal(coreResumeShell(["zsh", "-ic", "echo __resume"]), false);
+  assert.equal(coreResumeShell(), false);
+});
 const labels = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`revive.${k}`, String(v)]));
 
 test("agents are known by their report or their command line", () => {
@@ -135,8 +149,8 @@ test("shell quoting survives the shell", POSIX_HARNESS, () => {
 
 test("labels read back as a record", () => {
   // `ended` from older versions is read past.
-  const rec = readRecord(labels({ agent: "claude", session: ID, cwd: "/w", flags: '["--model","opus"]', shell: 41, at: 5, ended: "other" }));
-  assert.deepEqual(rec, { agent: "claude", session: ID, cwd: "/w", flags: ["--model", "opus"], needs: [], transcript: null, shell: 41, since: null, at: 5, resumed: null, failed: null, auto: true, restore: false });
+  const rec = readRecord(labels({ agent: "claude", session: ID, cwd: "/w", flags: '["--model","opus"]', shell: 41, at: 5, started: 8, boot: 3, ended: "other" }));
+  assert.deepEqual(rec, { agent: "claude", session: ID, cwd: "/w", flags: ["--model", "opus"], needs: [], transcript: null, shell: 41, since: null, foreground: null, at: 5, started: 8, boot: 3, resumed: null, failed: null, auto: true, restore: false });
   assert.equal(readRecord({}), null);
   assert.equal(readRecord(undefined), null);
   assert.deepEqual(readRecord(labels({ session: ID, flags: "{broken" })).flags, []);
@@ -152,6 +166,9 @@ test("label arguments set, and empty values remove", () => {
   assert.deepEqual(labelArgs({ session: ID, ended: null, shell: 3 }), [`revive.session=${ID}`, "revive.ended=", "revive.shell=3"]);
   const cleared = clearArgs();
   assert.ok(cleared.includes("revive.session="));
+  assert.ok(cleared.includes("revive.foreground="));
+  assert.ok(cleared.includes("revive.boot="));
+  assert.ok(cleared.includes("revive.started="));
   assert.ok(!cleared.some((a) => a.startsWith("revive.auto")), "the person's auto choice outlives a session");
   assert.ok(!cleared.some((a) => a.startsWith("revive.restore")), "and so does the restore choice");
 });
@@ -237,6 +254,9 @@ test("a run that answers and quits is told from a session", () => {
   assert.equal(isOneShot("claude", ["node", "/x/bin/claude", "-p", "hi"]), true);
   assert.equal(isOneShot("claude", ["claude", "--model", "opus"]), false);
   assert.equal(isOneShot("claude", ["claude", "--permission-mode", "plan"]), false, "a flag that only contains p");
+  assert.equal(isOneShot("claude", ["headroom", "wrap", "claude", "fix", "-p", "bug"], { CLAUDE_CODE_ENTRYPOINT: "cli" }), false, "the environment overrides a prompt word");
+  assert.equal(isOneShot("claude", ["headroom", "wrap", "claude", "fix it"], { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }), true, "the SDK entrypoint is one-shot even without -p");
+  assert.equal(isOneShot("claude", ["claude", "-p", "hi"], {}), true, "no entrypoint falls back to the command line");
   assert.equal(isOneShot("codex", ["codex", "exec", "fix it"]), true);
   assert.equal(isOneShot("codex", ["codex", "e", "fix it"]), true);
   assert.equal(isOneShot("codex", ["codex", "-p", "work"]), false, "codex's -p is --profile");
@@ -466,4 +486,130 @@ test("manual Resume types only into a wrapper's idle child shell", () => {
   assert.equal(promptShell(["bash", "--login", "-i"]), true);
   assert.equal(promptShell(["bash", "-lc", "x"]), false);
   assert.equal(promptShell(["zsh", "--command", "x"]), false);
+});
+
+test("a post-reboot greeting rides on the resume command where the agent takes a first prompt", () => {
+  const msg = "Back after a reboot.";
+  const argvOf = (agent, extra = {}) => command({ agent, session: ID, flags: [], ...extra }, "resume", { unattended: true, greeting: msg });
+  assert.deepEqual(argvOf("claude"), ["claude", "--resume", ID, msg]);
+  assert.deepEqual(argvOf("codex"), ["codex", "resume", ID, msg]);
+  assert.deepEqual(argvOf("cursor"), ["cursor-agent", "--resume", ID, msg]);
+  assert.deepEqual(argvOf("agy"), ["agy", "--conversation", ID, "--prompt-interactive", msg]);
+  for (const agent of ["pi", "omp", "droid", "copilot", "grok", "muse"]) {
+    assert.equal(greetsInline({ agent, session: ID }, msg), false, agent);
+    assert.equal(argvOf(agent).includes(msg), false, agent);
+  }
+  // Only an unattended resume (after a restart) carries it; a fork or a manual resume never does.
+  assert.deepEqual(command({ agent: "claude", session: ID, flags: [] }, "resume", { greeting: msg }), ["claude", "--resume", ID]);
+  assert.deepEqual(command({ agent: "claude", session: ID, flags: [] }, "fork", { unattended: true, greeting: msg }), ["claude", "--resume", ID, "--fork-session"]);
+});
+
+test("a greeting that looks like a flag, or an omp restore, isn't put on the command line", () => {
+  assert.equal(greetsInline({ agent: "claude", session: ID }, "-p rm everything"), false);
+  assert.equal(greetsInline({ agent: "claude", session: ID }, "  --model x"), false);
+  assert.equal(greetsInline({ agent: "claude", session: ID }, ""), false);
+  assert.equal(greetsInline({ agent: "omp", session: ID, restore: true }, "hi"), false);
+  assert.equal(greetsInline({ agent: "claude", session: ID }, "hi", { dialect: "pwsh" }), false, "PowerShell: typed in instead");
+  assert.equal(greetsInline({ agent: "claude", session: ID }, "hi"), true);
+});
+
+test("the resume script hands the agent the greeting intact, quotes and all", POSIX_HARNESS, () => {
+  const dir = mkdtempSync(join(tmpdir(), "revive-"));
+  writeFileSync(join(dir, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > "${dir}/argv"\nexit 0\n`);
+  chmodSync(join(dir, "claude"), 0o755);
+  const msg = "It's back: $HOME `id` \"quoted\"\nline two";
+  const script = resumeScript({ agent: "claude", session: ID, cwd: null, flags: [] }, "/x/revive.mjs", { greeting: msg });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, REVIVE_TTY: join(dir, "missing", "tty") };
+  // bash, as the rc block's shells are: dash, Ubuntu's sh, exits at the failed tty redirection.
+  const out = execFileSync("bash", ["-c", script], { encoding: "utf8", env });
+  assert.match(plain(out), /with the post-reboot message/);
+  assert.deepEqual(readFileSync(join(dir, "argv"), "utf8").split("\0").slice(0, -1), ["--resume", ID, msg]);
+  // Without a greeting, nothing changes.
+  assert.doesNotMatch(plain(resumeScript({ agent: "claude", session: ID, cwd: null, flags: [] }, "/x")), /post-reboot/);
+});
+
+test("the greeting is always quoted, so zsh expands none of it", () => {
+  const rec = { agent: "claude", session: ID, cwd: null, flags: [] };
+  for (const msg of ["=cat", "Back", "*", "~"]) {
+    assert.ok(resumeLine(rec, { unattended: true, greeting: msg }).endsWith(` ${shQuote(ID)} '${msg}'`), msg);
+  }
+});
+
+test("zsh hands the agent a greeting that looks like =word or a global alias as it is", { skip: !existsSync("/bin/zsh") && "no zsh" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "revive-"));
+  writeFileSync(join(dir, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > "${dir}/argv"\nexit 0\n`);
+  chmodSync(join(dir, "claude"), 0o755);
+  for (const msg of ["=cat", "Back"]) {
+    const script = resumeScript({ agent: "claude", session: ID, cwd: null, flags: [] }, "/x/revive.mjs", { greeting: msg });
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, REVIVE_TTY: join(dir, "missing", "tty"), SCRIPT: script };
+    // The rc block runs the script through eval, with the person's aliases defined.
+    execFileSync("/bin/zsh", ["-f", "-c", 'alias -g Back=oops; eval "$SCRIPT"'], { encoding: "utf8", env });
+    assert.deepEqual(readFileSync(join(dir, "argv"), "utf8").split("\0").slice(0, -1), ["--resume", ID, msg], msg);
+  }
+});
+
+test("only an agent's own interactive process is typed into", () => {
+  assert.equal(typingAgentKey(["claude", "--resume", ID]), "claude");
+  assert.equal(typingAgentKey(["node", "/opt/bin/codex", "resume", ID]), "codex");
+  assert.equal(typingAgentKey(["vim", "claude"]), null, "a word in another program's arguments");
+  assert.equal(typingAgentKey(["ssh", "codex"]), null);
+  assert.equal(typingAgentKey(["claude", "-p", "hi"]), null, "a one-shot run reads no input");
+  assert.equal(typingAgentKey(["codex", "exec", "x"]), null);
+  assert.equal(typingAgentKey(["/bin/zsh", "-l"]), null);
+  // Subcommands that aren't the chat: a login, an MCP or app server.
+  for (const argv of [["codex", "login"], ["codex", "mcp-server"], ["codex", "-m", "gpt-5", "app-server"], ["claude", "mcp", "serve"], ["cursor-agent", "login"]]) {
+    assert.equal(typingAgentKey(argv), null, argv.join(" "));
+  }
+  assert.equal(typingAgentKey(["codex", "-m", "gpt-5", "resume", ID]), "codex");
+  assert.equal(typingAgentKey(["codex", "fix the tests"]), "codex", "a first prompt is still the chat");
+  assert.equal(typingAgentKey(["cursor-agent", "resume"]), "cursor");
+  // Cursor runs as node from its own install; any folder named cursor isn't enough.
+  assert.equal(typingAgentKey(["node", "/home/me/.local/share/cursor-agent/versions/2026.04.17/index.js"]), "cursor");
+  assert.equal(typingAgentKey(["node", "/repo/cursor/index.js"]), null);
+  assert.equal(typingAgentKey([]), null);
+});
+
+test("broadcast skips option values before subcommands and rejects ambiguous launches", () => {
+  for (const argv of [
+    ["claude", "--permission-mode", "plan", "--model=sonnet", "mcp", "serve"],
+    ["claude", "--unknown", "value", "auth", "login"],
+    ["claude", "--model"],
+    ["cursor-agent", "--force", "--mode", "plan", "login"],
+    ["cursor-agent", "--unknown", "value", "mcp", "list"],
+    ["codex", "--unknown", "value", "app-server"],
+  ]) assert.equal(typingAgentKey(argv), null, argv.join(" "));
+  assert.equal(typingAgentKey(["claude", "--model", "sonnet", "--resume", ID]), "claude");
+  assert.equal(typingAgentKey(["cursor-agent", "--model=auto", "--resume", ID]), "cursor");
+});
+
+test("broadcast recognizes Claude's resume picker without mistaking subcommands for names", () => {
+  for (const flag of ["--resume", "-r"]) {
+    assert.equal(typingAgentKey(["claude", flag]), "claude");
+    assert.equal(typingAgentKey(["claude", flag, "--model", "sonnet"]), "claude");
+    assert.equal(typingAgentKey(["claude", flag, "work chat", "--model", "sonnet"]), "claude");
+    assert.equal(typingAgentKey(["claude", flag, "mcp", "serve"]), null);
+    assert.equal(typingAgentKey(["claude", flag, "--model", "sonnet", "mcp", "serve"]), null);
+    assert.equal(typingAgentKey(["claude", flag, "work chat", "mcp", "serve"]), null);
+    assert.equal(typingAgentKey(["claude", flag, "--model"]), null);
+  }
+  assert.equal(typingAgentKey(["claude", "--resume=work", "--model", "sonnet"]), "claude");
+});
+
+test("broadcast filters Copilot and Droid subcommands even after global options", () => {
+  for (const argv of [
+    ["copilot", "--model", "gpt-5", "login"],
+    ["node", "/bin/copilot", "--plan", "--model=gpt-5", "mcp", "list"],
+    ["copilot", "--help"], ["copilot", "--unknown", "value", "login"],
+    ["droid", "-m", "gpt-5", "exec", "x"],
+    ["droid", "--auto", "high", "--use-spec", "exec", "x"],
+    ["droid", "--help"], ["droid", "--unknown", "value", "exec"],
+  ]) assert.equal(typingAgentKey(argv), null, argv.join(" "));
+  assert.equal(typingAgentKey(["copilot", "--plan", "--model", "gpt-5", "--resume", ID]), "copilot");
+  assert.equal(typingAgentKey(["droid", "--auto", "high", "--resume", ID]), "droid");
+  assert.equal(typingAgentKey(["droid", "--use-spec", "--fork", ID]), "droid");
+});
+
+test("a resume notes the boot it ran in", () => {
+  assert.ok(resumedArgs({ pid: 1, since: "s", now: 2, boot: 7 }).includes("revive.boot=7"));
+  assert.ok(resumedArgs({ pid: 1, since: "s", now: 2, boot: null }).includes("revive.boot="));
 });

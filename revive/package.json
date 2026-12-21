@@ -1,6 +1,6 @@
 {
   "name": "herdr-revive",
-  "version": "0.14.0",
+  "version": "0.19.1",
   "private": true,
   "type": "module",
   "description": "Bring back the coding agent a Herdr terminal lost to a restart or reboot, and fork a live session beside it.",
@@ -14,9 +14,14 @@
   "homepage": "https://github.com/dmazlum/herdr-revive#readme",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
   }
 }

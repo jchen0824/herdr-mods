@@ -129,7 +129,7 @@ test("adopt skips recorded terminals, one-shot runs, unknown sessions and other 
     "  t2  Claude Code: a one-shot run, with no session to bring back",
     "  t3  Claude Code: Revive can't find its session from its files",
     "  t4  Claude Code: Revive can't find its session from its files",
-    "  t5  Codex: Revive finds a Codex session only when its first message was given on the command line; start it again to record it",
+    "  t5  Codex: Revive couldn't verify this Codex session through Herdr Core or match its first message or explicit resume id on the command line",
     "",
   ].join("\n"), "a recorded terminal, a shell and another machine's terminal say nothing");
 });
@@ -200,16 +200,16 @@ test("one session is adopted into one terminal only", POSIX_HARNESS, () => {
 
 /**
  * A Codex rollout in `w`'s home, started a second after this test's process
- * (the terminals' program, so `ps` gives the start it is matched against);
- * `message` null for one that hasn't written its first message yet.
+ * (the terminals' program, so `ps` gives the start it is matched against)
+ * unless `startedAt` names an older saved conversation; `message` null for
+ * one that hasn't written its first message yet.
  */
-function codexRollout(w, { id, cwd, message }) {
-  const started = Date.parse(since);
-  const d = new Date(started);
+function codexRollout(w, { id, cwd, message, startedAt = Date.parse(since) + 1000 }) {
+  const d = new Date(startedAt);
   const dir = join(w.home, ".codex", "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `rollout-x-${id}.jsonl`), [
-    { type: "session_meta", payload: { id, cwd, timestamp: new Date(started + 1000).toISOString() } },
+    { type: "session_meta", payload: { id, cwd, timestamp: new Date(startedAt).toISOString() } },
     ...(message === null ? [] : [{ type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", content: [{ type: "text", text: message }] } } }]),
   ].map((l) => JSON.stringify(l)).join("\n") + "\n");
 }
@@ -233,6 +233,31 @@ test("adopt remembers a Codex session by the first message on its command line",
   assert.match(resumeLine(readRecord(labels), { unattended: true }), new RegExp(`^cd -- ${re(work)} && REVIVE_RESUME=\\S+ codex resume --no-daemon ${D}$`));
 });
 
+test("adopt remembers an explicitly resumed Codex session from its saved conversation folder", POSIX_HARNESS, () => {
+  const w = world();
+  const work = w.folder("work");
+  codexRollout(w, { id: D, cwd: work, message: "old task", startedAt: Date.parse(since) - 30 * 24 * 60 * 60_000 });
+  const t = w.terminal({ argv: ["codex", "resume", "--no-daemon", D], cwd: work, fg: SHELL });
+  const list = listEntries(w)[0];
+  assert.equal(list.rec.session, D);
+  assert.equal(list.unrecorded, true);
+  assert.equal(list.rememberable, true);
+  const dry = w.run(["adopt", "--dry-run"]);
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.deepEqual(w.calls(), []);
+  assert.match(dry.stdout, /^Would remember 1 running session:\n {2}t1 {2}Codex 3fbe1111 {2}\S+work\n/);
+  assert.match(dry.stdout, new RegExp(`revive\\.session=${D} .*'revive\\.flags=\\["--no-daemon"\\]'`));
+  const r = w.run(["adopt"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Remembered 1 running session:\n {2}t1 {2}Codex 3fbe1111 {2}\S+work\n/);
+  const labels = w.labelsOf(t);
+  assert.equal(labels["revive.agent"], "codex");
+  assert.equal(labels["revive.session"], D);
+  assert.equal(labels["revive.cwd"], work);
+  assert.equal(labels["revive.flags"], '["--no-daemon"]');
+  assert.match(resumeLine(readRecord(labels), { unattended: true }), new RegExp(`^cd -- ${re(work)} && REVIVE_RESUME=\\S+ codex resume --no-daemon ${D}$`));
+});
+
 test("adopt T won't remember a Codex session while another start in its folder has no first message yet", POSIX_HARNESS, () => {
   // Two hooks-off Codex started together with the same prompt: A's rollout has
   // its message, B's only its session_meta. Either may be t2's.
@@ -245,7 +270,7 @@ test("adopt T won't remember a Codex session while another start in its folder h
   assert.deepEqual(listEntries(w).filter((e) => e.unrecorded), []);
   const r = w.run(["adopt", t2]);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /Won't remember Codex in t2: Revive finds a Codex session only when its first message was given on the command line/);
+  assert.match(r.stderr, /Won't remember Codex in t2: Revive couldn't verify this Codex session/);
   assert.deepEqual(w.calls(), []);
 });
 
@@ -277,7 +302,7 @@ test("adopt won't take a Codex option's value for its first message", POSIX_HARN
   assert.deepEqual(listEntries(w).filter((e) => e.unrecorded), []);
   const r = w.run(["adopt", t]);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /Revive finds a Codex session only when its first message was given on the command line/);
+  assert.match(r.stderr, /Revive couldn't verify this Codex session/);
 });
 
 test("adopt leaves Droid alone even when the dialog finds its session", POSIX_HARNESS, () => {
@@ -294,7 +319,7 @@ test("adopt leaves Droid alone even when the dialog finds its session", POSIX_HA
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(w.calls(), []);
   assert.equal(w.labelsOf(t)["revive.session"], undefined);
-  assert.match(r.stdout, /t1 {2}Droid: only a running Claude Code or Codex session can be remembered/);
+  assert.match(r.stdout, /t1 {2}Droid: only a running Claude Code, Codex or Grok session can be remembered/);
 });
 
 test("a session found under this process's CLAUDE_CONFIG_DIR records that it needs it, by name", POSIX_HARNESS, () => {
@@ -443,4 +468,20 @@ test("install doesn't ask hc while the terminal's core is down, and installs wit
   assert.equal(none.status, 0);
   assert.match(none.stdout, /Nothing to change/);
   assert.equal(none.stderr, `Couldn't count the running sessions Revive doesn't remember: ${join(w.root, "no-such-hc")} isn't on PATH. revive.mjs adopt --dry-run lists them.\n`);
+});
+
+test("adopt remembers a running Grok session from active_sessions.json, with its flags", POSIX_HARNESS, () => {
+  const w = world();
+  const cwd = w.folder("grokwork");
+  const t = w.terminal({ argv: ["grok", "-m", "grok-4.7", "--add-dir", "/x"], cwd });
+  const fg = JSON.parse(readFileSync(join(w.root, "terminals.json"), "utf8")).find((x) => x.address === t).foreground.pid;
+  mkdirSync(join(w.home, ".grok"), { recursive: true });
+  writeFileSync(join(w.home, ".grok", "active_sessions.json"), JSON.stringify([{ session_id: A, pid: fg, cwd }]));
+  const r = w.run(["adopt"]);
+  assert.equal(r.status, 0, r.stderr);
+  const rec = readRecord(w.labelsOf(t));
+  assert.equal(rec.agent, "grok");
+  assert.equal(rec.session, A);
+  assert.equal(rec.cwd, cwd);
+  assert.deepEqual(rec.flags, ["-m", "grok-4.7"]);
 });

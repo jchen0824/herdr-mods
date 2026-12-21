@@ -3,8 +3,13 @@
 Revive brings back the coding agent a Herdr terminal lost to a reboot or a herdr-core
 restart, in the same pane, with the same session and flags. It also forks the focused
 agent's conversation into a new session beside it. Agents: Claude Code, Codex, pi,
+<<<<<<< ours
 oh-my-pi (`omp`), Factory Droid (`droid`), the Cursor CLI (`cursor-agent`) and GitHub
 Copilot CLI (`copilot`), plus OpenCode (`opencode`) in this copy; Droid, Cursor and Copilot CLI are not tested end to end with a
+=======
+oh-my-pi (`omp`), Factory Droid (`droid`), the Cursor CLI (`cursor-agent`), Grok CLI (`grok`) and GitHub
+Copilot CLI (`copilot`); Droid, Cursor and Copilot CLI are not tested end to end with a
+>>>>>>> theirs
 real reboot yet.
 
 This is [herdr-revive](https://github.com/dmazlum/herdr-revive) by Devrim Mazlum (MIT), at
@@ -24,7 +29,8 @@ and turns the update check off. Upstream changes are merged by hand.
    `global` themselves, and that a global key is taken from every terminal program.
 5. Tell the person what `install` changes and ask before running it:
    `node ~/.config/herdr-app/mods/revive/revive.mjs install`. It edits
-   `~/.claude/settings.json` (only if `~/.claude` exists), `~/.codex/hooks.json` (only if `~/.codex` exists), Droid's
+   Claude Code's `settings.json` if its config directory exists, and
+   `~/.claude/settings.json` for Grok if its CLI is installed. It also edits `~/.codex/hooks.json` (only if `~/.codex` exists), Droid's
    `~/.factory/hooks.json` if it exists, else `~/.factory/settings.json` (only if
    `~/.factory` exists and the `droid` CLI is on `PATH` or in `~/.local/bin`),
    `~/.cursor/hooks.json` (only if `cursor-agent` is on `PATH`, in `~/.local/bin`, or
@@ -48,7 +54,7 @@ and turns the update check off. Upstream changes are merged by hand.
    profile, tell the person; don't change the policy yourself.
 6. Run `node ~/.config/herdr-app/mods/revive/revive.mjs doctor` and report what it shows.
 7. New sessions are remembered from now on. Sessions already running are not: `install`
-   and `doctor` (`unremembered`) say how many Claude Code ones `adopt` could remember.
+   and `doctor` (`unremembered`) say how many sessions `adopt` could remember.
    If there are any, run `node ~/.config/herdr-app/mods/revive/revive.mjs adopt --dry-run`
    and show the person what it lists; `adopt` remembers them if they want. Any other
    agent comes back by itself only after it is restarted once.
@@ -88,12 +94,11 @@ latest release* when a newer release is out. To do it:
   two-digit hex alpha, as Herdr's own mods do. The sessions scroll once the dialog would
   pass 85% of the window; the header, the update strip, the note and the footer always
   show. Icons are Lucide-style strokes in `mods/revive/icons/`, drawn in the text color.
-  - **Header** (20px at the sides, 18px above, 16px below): a 32px tile, 9px radius, in
-    `accent` at 16%, with the logo (`icons/logo.svg`) in `accent`; **Revive** (15px
-    semibold) and the installed version in a 10.5px mono chip on `raised` with a
-    `border`; *Agent sessions, remembered on their terminals* (12px `dim`) under them;
-    an outline **Esc** button on the right that closes the dialog. A 1px `border` line
-    under the header (and under the strips when they show).
+  - **Header**. Show the Revive logo, version, and counts for running sessions
+    and sessions that need attention. Include the focused session in both
+    counts when applicable. **Recovery** opens the dashboard, **Snapshots**
+    opens the local snapshot list, and the close icon or **Esc** exits the
+    main dialog. See the [home screen](previews/home.png).
   - **Came-back strip**, when sessions came back lately (`cameBack` in `lib/core.js`:
     still running, resumed less than 15 minutes ago, automatically or from the dialog):
     20px in from the sides, 12px radius, `ansi2` at 12% with an `ansi2` 35% border. A
@@ -110,66 +115,72 @@ latest release* when a newer release is out. To do it:
     link on the right; the prompt in an 11px mono box on `background`, cut with an
     ellipsis, with a small solid **Copy** button; *Paste it to your agent.* (`dim`), and
     on the right *What changed* (in `accent`, opens the release page) and *Later*.
-  - Sections, titled in 11px medium `dim` capitals, 18px above each title:
-    - **FOCUSED TERMINAL**: a `raised` card with a `border`, 12px radius, 16px padding.
-      The agent's tile (38px, see *Agent tiles*), its name (14px semibold), the first 8
-      characters of the session id (11px mono `dim`), the folder with a folder icon
-      (12px `muted`, the home folder as `~`), and the state on the right (*States*). The
-      carried flags as mono chips on `background`, one per flag with its values. Notes
-      in 12px `dim`. Buttons: for a running agent that forks, a solid **Fork right** `F`
-      and outline **Below** `D` and **New tab** `T`, each with its icon and key; for one
-      that needs you, a solid **Resume** `↵`, and **Copy command** when it can only be
-      resumed by hand. For a running agent that can't fork (Cursor): no fork buttons,
-      and *Cursor can't fork a session.* A Claude Code session with no transcript yet
-      can't be forked: the Fork buttons are disabled, F/D/T do nothing, and the card says
-      *This session has no message yet, so there is nothing to fork. Send it one first.*
-      A session that ran with something Revive doesn't carry (see *Config folders*)
-      can't be forked from the dialog either: *It ran with CLAUDE_CONFIG_DIR: fork it
-      from its own shell.* Neither can one whose folder failed the check: *Its folder is
-      missing, not yours, or writable by others.* A session started before Revive was
-      installed says it can be forked but won't come back by itself; for Claude Code, *…
-      until you remember it*, with an outline **Remember** after the Fork buttons
-      (`revive.mjs adopt T`; *Remembering…* while it runs, and the engine's reason in the
-      note line when it won't). With no message yet it says *nothing to fork or remember*
-      and **Remember** is disabled too; when the engine can't tell the folder it started
-      in, *Revive can't remember it:* and the engine's reason (`rememberWhy`). No key: `R`
-      is Refresh. An agent running
-      with nothing on record gets the same card without an id or buttons, and a note
-      that Revive has no record of it, so it can't be forked or brought back; for Codex
-      the note adds that Codex records a session at its first message, and not at all
-      while its shared background server runs it (`daemon_auto_start`).
-      Without an agent: a dashed `border` card with a terminal icon, *No agent in this
-      terminal* and *Start one here and Revive remembers it from its first message.*
-      (*Looking…* until the first list). On another machine: the same card, *The focused
-      terminal is on another machine* and *Revive works on this computer for now.*
-    - **NEEDS YOU**, with a count in an `ansi3` pill: other terminals whose session is
-      lost, interrupted or failed. Each row (54px, 10px radius, `raised` with a
-      `border`, `hover` on hover, 4px apart): the agent's tile (30px), its name (13px
-      medium) and short id, *space / tab · resumed 3m ago* in `dim`, the state, for omp
-      **Continue** with a switch (`restore`, see below), **Auto** with a switch, and a
-      small solid **Resume**. Clicking the row closes the dialog and
-      focuses that terminal.
-    - **OTHER SESSIONS**: the rest, the same rows (50px) without the fill, border or
-      **Resume**, 2px apart. A session found through its pid but not remembered says
-      *not remembered* instead of the switch, and, when the engine says it can be
-      (`rememberable`), a small ghost **Remember** that does what the card's does.
-  - **Nothing at all** (no session remembered anywhere, no agent in the focused
-    terminal): in place of the sections, centered, a 52px `raised` tile with the logo in
-    `muted`, **No sessions remembered yet** (14px semibold), *Start an agent in a Herdr
-    terminal. Revive remembers its session at the first message and brings it back after
-    a reboot or a core restart.* (12.5px `dim`), and a chip with its tile and name for up
-    to four installed agents (*+N more* after them).
+  - **Focused terminal**. Show the workspace, terminal address, agent tile,
+    short session ID, folder and state. Show the Git branch when the worktree
+    preview supplies it. Long names and paths have full-text tooltips.
+    Display launch flags as monospace chips. For agents with fork support,
+    show **Fork right** (`F`), **Below** (`D`) and **New tab** (`T`).
+    For a running session with worktree support, show **Fork into Worktree**.
+    Show `W` only when available. If only a saved request is available,
+    `W` opens **Review worktree fork**.
+    Keep disabled actions unavailable through keyboard shortcuts too.
+    Explain missing transcripts, unverified folders or environment requirements.
+    Offer **Resume** (`Enter`) for interrupted sessions and **Copy command**
+    for those requiring environment setup.
+    - **Remember** runs `revive.mjs adopt T` on an identified but unrecorded
+      session. Its own row explains persistence. Surface `rememberWhy` when
+      adoption is unavailable. An unidentified agent shows **Not recorded**.
+      For verified Herdr Core sessions, explain that forks and resumes use
+      Codex defaults because the original launch flags are unavailable.
+      Keep flags empty on Remember too. An older record disables Remember.
+      Show **Checking…** on the chosen fork direction during revalidation.
+      Disable sibling actions and keep their labels unchanged.
+    - Show a dashed card for a terminal with no agent or a remote terminal.
+      When there are no sessions, show the [empty state](previews/home-empty.png)
+      with setup guidance and tiles for up to four installed agents.
+  - **Needs attention** groups lost, interrupted and failed sessions in other
+    terminals. Each row has a status and a **Resume** button. **Other sessions**
+    groups the rest. Each group shows its own count. Clicking a row focuses
+    the corresponding terminal. Keep **Auto** available on remembered rows,
+    and **Continue** on remembered omp rows. Discovered sessions show their
+    source or recording status and **Remember** when eligible.
   - A note line for errors (`ansi1`, on `ansi1` at 8%) or install output (`muted`), 8px
     radius, above the footer.
-  - **Footer**, under a `border` line, on `chrome`: when everything is installed, a check
-    in `ansi2` and *Ready: Claude Code, Codex, pi, zsh* (each installed agent, then each
-    shell with the block) in `muted`; keys on the right (not in the empty state, where there is nothing to resume or fork): `↵` resume, `F` fork, `R`
-    refresh. When something is missing: on `ansi3` at 7% with an `ansi3` 25% line, an
-    alert icon in `ansi3`, **Setup isn't complete** and what's missing (*pi extension
-    missing · shell block missing*), and a small solid **Install**.
-  - **States**: *Running* in `ansi2`, *Lost to a restart* and *Interrupted* in `ansi3`,
-    *Resume failed* in `ansi1`. A 6px dot and the word (11.5px medium); for the ones
-    that need you, on a 22px pill of the same color at 12%.
+  - **Footer**. When setup is complete, show a check mark, the configured
+    agent count and shell names. Hover for the agent list. Otherwise show
+    missing components and an **Install** button. **Refresh** (`R`) is
+    available in either case.
+  - **States**. Pair a colored dot with a text label. Use `ansi2` for
+    *Running*, `ansi3` for *Lost to a restart* and *Interrupted*, and
+    `ansi1` for *Resume failed*.
+  - **Reboot messages** (`M`, or its entry in the footer), in place of the sessions; the
+    header's **Esc** becomes an outline **Back** with the `Esc` key, and the footer drops
+    its keys. Two sections, 20px in from the sides:
+    - **BEFORE A REBOOT**: *Typed into every agent running on this computer when you send
+      it, as if you had. Agents Herdr sees waiting on a question are skipped.* (12px `dim`); the message in a text
+      area (3 to 7 rows, 12.5px, on `background`, an 8px-radius `border` frame that turns
+      `accent` while it has the keyboard); under it, a *Reset to default* link when it
+      differs, and on the right a small solid **Send to all agents** with the `S` key. The
+      first click or `S` arms it (*Again to send*, for 4 seconds); the second sends
+      (*Sending…*); a held key doesn't count as the second press, and an edit to the
+      message disarms it. What goes out is the text as it read at the second press
+      (`broadcast --text`). The note, inside the page's scrolling area, says *Sent to 2
+      agents: api / 1, web / 2.* and, in `ansi1`, *Not sent to infra / 1 (Codex: …)* for
+      each the engine couldn't type into.
+    - **AFTER A REBOOT**, with the switch on the section's title row and a word before it
+      (*Off* in `dim`, *Sends after a reboot* in `foreground`): *Only on automatic resumes
+      after a machine reboot. Claude Code, Codex, Cursor and Antigravity CLI receive it
+      as the first prompt.* The message's text area is at 55% opacity while
+      the switch is off (still editable); *Reset to default* when it differs.
+    - Edits are saved 600ms after the last keystroke (`revive.mjs messages set`), and
+      before a send. Within the dialog, saves, the switch, a reset and a send run one
+      after another, so none undoes another's write; another dialog or a shell writing
+      the file at the same time isn't coordinated with. An edit stays unsaved until the
+      engine has it: a failed save says *Not saved: …*, and the switch, a reset or a send
+      stops rather than act on text the file doesn't hold. A reset that waited behind
+      other work is dropped if the message was typed in since. The page has a height of
+      its own, so it scrolls in a small window. While a text area has the keyboard, keys
+      go to it; `Esc` leaves it, and a second `Esc` goes back to the sessions.
   - **Agent tiles**: the agent's own icon from Herdr's program table (`knownAgents()`,
     looked up by the agent's key, then its program and report names): `svg(icon)` in
     its `color` when `tint`, else `image(icon)`, on its `tile` color at 18%, or on
@@ -179,14 +190,16 @@ latest release* when a newer release is out. To do it:
   - **Buttons**: solid on `accent` with `accent_foreground` (semibold), outline on
     `raised` with a `border`, 8px radius, 32px tall (28px small), the key in a 10px mono
     chip.
-- The list refreshes every 4 seconds while the dialog is open.
+- The session inventory refreshes every 4 seconds while the dialog is open.
+  Saved snapshots refresh on demand.
 - In a resumed pane, before the agent starts, one line in ANSI's own colors (so it follows
   the terminal's theme): `↻ Revive` in bold blue, `  resuming `, the agent's name in
   bold, ` session 9e458eb4`, and ` · REVIVE_AUTO=0 skips this` dim. When flags that lift
   approvals or the sandbox were left out, a second line in yellow: `  without
   --dangerously-skip-permissions (only a resume from the Revive dialog keeps it)`. When
   omp comes back with `--restore`, a line in yellow: `  and going on with its unfinished
-  turn (--restore): it may run its tools again`.
+  turn (--restore): it may run its tools again`. When the post-reboot message goes with
+  it, a dim line: `  with the post-reboot message`.
   Both are `printfLine` (`lib/core.js`): the texts are `printf` arguments, never its
   format. In PowerShell they are `psLine`: each text a single-quoted string, written
   with `[Console]::Out.WriteLine` while the console's output encoding is UTF-8 (so `↻`
@@ -199,7 +212,10 @@ latest release* when a newer release is out. To do it:
 | `mods/revive/main.js` | The dialog |
 | `mods/revive/lib/core.js` | Agents (the `AGENTS` table), flags, hook payloads, labels, states and the resume script: plain functions shared by the dialog and the engine |
 | `mods/revive/icons/*.svg` | The dialog's icons (logo, folder, fork, copy, alert, …): Lucide-style strokes in `currentColor` |
+| `mods/revive/lib/messages.js` | The reboot messages: their defaults, the file that keeps what was changed, and whether a resume comes after a reboot |
 | `mods/revive/lib/update.js` | Dialog only: the installed `VERSION` and the daily check for a newer release |
+| `mods/revive/lib/runtime.js` | Dialog only: engine execution and Windows-to-Linux path conversion in Herdr's WSL mode |
+| `mods/revive/lib/native.js` | Engine only. Match local Herdr Core resume records to running Codex sessions |
 | `mods/revive/lib/sessions.js` | Engine only: finding a running agent's session from the files it writes, for one nobody recorded, and the folder a Claude Code one started in |
 | `mods/revive/revive.mjs` | The engine, run with the person's Node: hooks, the shell check, list, resume, adopt, install |
 | `mods/revive/lib/extension.js` | Extensions only: what pi's and omp's extensions share (running `revive.mjs hook` one at a time, the SIGTERM/SIGHUP listener) |
@@ -215,7 +231,11 @@ A session is remembered as labels on its herdr-core terminal:
 
 | Label | Value |
 | --- | --- |
+<<<<<<< ours
 | `revive.agent` | `claude`, `codex`, `pi`, `omp`, `droid`, `cursor`, `copilot`, `agy`, `muse` or `opencode` |
+=======
+| `revive.agent` | `claude`, `codex`, `pi`, `omp`, `droid`, `cursor`, `copilot`, `grok` or `muse` |
+>>>>>>> theirs
 | `revive.session` | The session id |
 | `revive.cwd` | The folder the session ran in |
 | `revive.flags` | The carried launch flags, as a JSON array |
@@ -223,7 +243,10 @@ A session is remembered as labels on its herdr-core terminal:
 | `revive.transcript` | pi and omp only: the session file the agent named |
 | `revive.shell` | The pid of the terminal's program when the session started or was resumed |
 | `revive.since` | That program's start time (`ps -o lstart`; on Windows `Win32_Process.CreationDate`), so a new shell that got an old pid after a reboot is still new |
-| `revive.at` | When it was recorded (ms) |
+| `revive.foreground` | Foreground PID and process start time, refreshed on each recorded start or adoption |
+| `revive.at` | When the session was first recorded (ms) |
+| `revive.started` | Time of the latest SessionStart hook (ms), including a manual restart of the same session |
+| `revive.boot` | When the machine booted (ms, `now - os.uptime()`), as of the session's last start, adoption or resume; tells a reboot from a core restart for the post-reboot message |
 | `revive.resumed` | When Revive last resumed it (ms); kept until a new session starts |
 | `revive.failed` | When a resume gave up within 15 seconds (ms) |
 | `revive.auto` | `off` turns automatic resume off for this terminal; kept across sessions |
@@ -251,7 +274,11 @@ One entry each in `AGENTS` (`lib/core.js`), one hook target in `HOOK_TARGETS`
 | Droid | `droid`; report `droid` | `droid … --resume <id>` | `droid … --fork <id>` | `~/.factory/hooks.json` (event map, no `hooks` wrapper) if it exists, else `hooks` in `~/.factory/settings.json`; command `… hook --agent droid` | `session_id` | `--auto`, `--use-spec`, `--disable-builtin-skills` (interactive flags only: `--skip-permissions-unsafe`, `-m` and the reasoning/tool flags are `droid exec` only, and interactive droid reads them as the prompt) |
 | Cursor | `cursor-agent`, or `agent`/`node`/`index.js` under a `cursor` or `cursor-agent` folder; report `cursor`, `cursor-agent` | `cursor-agent … --resume <id>` | none | `~/.cursor/hooks.json`: `{"version": 1, "hooks": {"sessionStart": [{"command": …}], "sessionEnd": […]}}`, no timeout; command `… hook --agent cursor` | `conversation_id`; folder from `workspace_roots[0]` | `-f`/`--force`, `--yolo`, `--model` (it has no `-m`), `--sandbox`, `--mode`, `--plan` |
 | Copilot CLI | `copilot` as the first word, or the second after `node`/`bun`/`deno` (never `gh copilot`); report `copilot` | `copilot … --resume <id>` | none (`/fork` inside only) | its own file `~/.copilot/hooks/herdr-revive.json` (`$COPILOT_HOME/hooks/`): `{"version": 1, "hooks": {"SessionStart": [{"type": "command", "bash": …, "timeoutSec": 10}], "SessionEnd": […]}}`, deleted whole on uninstall; command `… hook --agent copilot` | `session_id` | `--model`, `--mode`, `--plan`, `--autopilot`, `--reasoning-effort`, `--max-autopilot-continues`, `--agent` (a name only), `--allow-all`/`--yolo`, `--allow-all-tools`, `--allow-all-paths`, `--allow-all-urls`, `--allow-tool`, `--deny-tool`, `--allow-url`, `--deny-url`, `--available-tools`, `--excluded-tools`, `--no-ask-user`, `--experimental`, `--no-experimental`, `--disable-builtin-mcps`, `--disable-mcp-server`, `--no-custom-instructions`, `--disallow-temp-dir`, `--screen-reader`, `--plain-diff`, `--no-mouse` |
+<<<<<<< ours
 | OpenCode | `opencode` as the first word, or the second after `node`/`bun`/`deno` (npm's `opencode-ai`); report `opencode` | `opencode … --session <id>` | none | a TUI plugin: the folder `herdr-revive/` in OpenCode's config folder (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), holding a `tui.js` that loads `opencode/revive.js`, named in `cli.json` `plugins` (2.x) and, when it is there and plain JSON, `tui.jsonc` `plugin` (1.x); command `… hook --agent opencode` | `session_id` from the plugin | `--auto`, `--standalone` |
+=======
+| Grok | `grok` as the first word only; report `grok` | `grok … --resume <id>` | `grok … --resume <id> --fork-session` | `~/.claude/settings.json` (Claude compatibility) | `sessionId` (read only beside `hook_event_name`) | `-m`, `--model`, `--reasoning-effort`, `--permission-mode`, `--sandbox`, `--always-approve` |
+>>>>>>> theirs
 | Muse | `muse`, or the versioned binary it execs (`muse-bin-<version>`), as the first word only; report `muse` | `muse … resume <id>` | none | a plugin bundle written to `mods/revive/muse-plugin/` and installed with `muse plugins install … --scope user`, then `muse plugins approve herdr-revive`; each hook a script of its own (Muse refuses two hooks with one source); command `… hook --agent muse`; loads only when `HC_TERMINAL_ID` is set | `session_id`; terminal found from the process tree (no `HC_TERMINAL_ID` in its hooks) | `--model`, `--reasoning-effort`, `--effort`, `--approval-mode` |
 
 Everything else on the command line is left behind: a first prompt, `--resume` itself,
@@ -278,7 +305,11 @@ can write, and they come back unattended after a reboot.
   - omp: `--auto-approve`, `--plan-yolo`, `--approval-mode` (any value)
   - Droid: `--auto`
   - pi: `-a`/`--approve`
+<<<<<<< ours
   - OpenCode: `--auto`
+=======
+  - Grok: `--always-approve`, `--permission-mode` other than `default`, `plan` or `dontAsk`, `--sandbox` other than `strict`
+>>>>>>> theirs
   - Muse: `--approval-mode` other than `untrusted` or `on-request`
 - Value flags that pick something by name take a plain name only, never a path: Codex's
   and omp's `--profile`, Claude Code's `--agent` (an agent definition, `plugin:name`
@@ -305,11 +336,18 @@ A running agent nobody recorded is found from its files: Claude Code by
 `~/.factory/sessions/<cwd, every non-alphanumeric a dash>/` written since the agent started;
 Cursor by the newest `<id>/` (folder or its `store.db`) in `~/.cursor/chats/<md5 of the
 cwd>/` written since then; Copilot CLI by the `~/.copilot/session-state/<id>/` that holds
+<<<<<<< ours
 `inuse.<its pid>.lock`; Codex, when its first message is on its command line, by the one
 rollout in its folder started within two minutes of it whose first message is that one, and
 none if another in the folder started later (**this copy:** that may be its own `/new` or
 `/clear`). pi, omp, OpenCode and Muse: not found (`muse sessions --json` lists no process ids). `adopt` records a Claude Code one
 from the same file (see *How it behaves*); the others are only shown.
+=======
+`inuse.<its pid>.lock`; Grok by the entry for its pid in `~/.grok/active_sessions.json`
+(`GROK_HOME`). Codex uses a verified Herdr Core resume record when available,
+then falls back to matching the initial prompt on the command line.
+`adopt` can record a Claude Code, Codex or Grok session (see *Rules*).
+>>>>>>> theirs
 
 Checked by hand with droid 1.1.0 and cursor-agent 2026.10.22 on macOS: Droid reports
 `droid` to Herdr; its SessionStart hook records the session and its flags; `droid --auto
@@ -417,9 +455,9 @@ Not checked yet: a real reboot with a Muse session open.
   list; the folder it started in, from its transcript, which must pass the check above. A
   label is only asked whether a record exists: nothing in one can make adopt write
   anything, it grants nothing new, and what it writes is read back like a hook's record.
-- `adopt` records Claude Code only. Droid's and Cursor's session is the newest file in
-  their folder's store, a guess good enough to show but not to keep; Codex, pi and omp
-  aren't found at all.
+- For Grok, `adopt` gets the session id from the `active_sessions.json` entry for its
+  process and uses the running process's folder. For Codex, it uses the same Core
+  or prompt match as `list`. Droid's and Cursor's newest session files are used only for display.
 - `adopt` skips a terminal with a record, another machine's, a one-shot run, a session it
   can't find, one already on record in another terminal or found in two (it would come
   back in two panes), and one whose folder it can't tell or that fails the check.
@@ -478,7 +516,21 @@ Not checked yet: a real reboot with a Muse session open.
   case. Fork is disabled for both, and so is the dialog's Resume button: the card shows
   the same reason before a click, and for needs the command with a **Copy command**
   button. `unresumable(rec)` in `lib/core.js` is the one test both use.
-- `list` checks the transcript only for the focused terminal's running session, the one
+- On POSIX, read the Core 0.1.23 `terminals.json` beside the default socket once
+  per inventory when needed. `REVIVE_HC_SOCKET` overrides the default socket
+  path. Skip Core discovery if that path is relative, if a nonempty
+  `HC_SESSION` differs from `default`, or if either `HC_TERMINAL_SOCKET`
+  or `HC_SOCKET` is nonempty and differs from the selected path.
+  Require private ownership, a matching live kept
+  terminal and process, an active OSC 7577 `codex resume <uuid>` record and a
+  local rollout with a message in the verified folder. Core and worktree
+  conversation checks skip symlinked rollout files, including those under
+  a custom `CODEX_HOME`. Use only the session ID
+  and verified folder. Never replay Core's command or expose its token. A
+  current hook wins. Unavailable or mismatched state leaves existing discovery
+  in place. With `REVIVE_DEBUG=1`, report one fixed rejection reason on
+  stderr without including Core data. Recheck the live session before opening a fork.
+- For agents recorded by hooks, `list` checks the transcript for the focused terminal, the one
   whose card offers Fork. pi's and omp's is the recorded session file. For Claude Code it
   says `forkable: false` only when it is sure: the agent's `sessions/<pid>.json` is in
   this process's folder. Otherwise it says `null` and the fork is let through, since an
@@ -486,10 +538,18 @@ Not checked yet: a real reboot with a Muse session open.
   elsewhere. A folder or variable named in a label is never taken as proof.
 - For a running Claude Code session nobody recorded, `list` also says `rememberable`:
   true when `adopt` can tell the folder it started in, false with `rememberWhy` when it
-  can't. Other agents get neither, and the dialog offers no **Remember** for them. The
+  can't. Codex and Grok also support **Remember** when identified. The
   dialog's **Remember** runs `adopt T`, which checks everything again.
 - `check` marks the terminal (`shell`, `since`, `resumed`) before printing, so a second
   shell can't resume the same session again.
+- Core 0.1.23 loads shell profiles before its OSC 7577 `hc __resume` helper. `check`
+  reads the shell's real process argv (`hc get` projects its ordinary shell) and leaves
+  that startup and the labels alone. This prevents a second resume, including one
+  launched synchronously by a PowerShell profile. Revive's Auto and flag filtering
+  control its own resumes, not core's native restore.
+- In Herdr 0.1.19 WSL mode, `exec` runs in Linux while `appHome()` stays on Windows.
+  The dialog resolves its engine path with `wslpath -u` before invoking Node. Copied
+  commands use POSIX syntax; installation configures the guest's agents and shell.
 - The shell block runs what `check` printed at the first prompt (zsh: a one-time `precmd`
   hook; bash: `PROMPT_COMMAND`), not while the rc files run. The resume runs with its
   input and output on the terminal's own device (`/dev/$(ps -o tty= -p $$)`), never
@@ -504,6 +564,25 @@ Not checked yet: a real reboot with a Muse session open.
   `omp … --fork <id>`, `droid … --fork <id>`. An agent with no fork (Cursor, Copilot CLI) gets no fork buttons or keys.
   A Claude Code session nobody recorded is forked in the folder it started in, as `adopt`
   finds it, or the one it is in now when that can't be told.
+- **Fork into Worktree** (`W`) is gated on live Herdr verification for each agent.
+  `list --worktree` reports eligibility and reads the preview or saved request.
+  `worktree-create` rechecks the source, commit, and staged, unstaged and
+  untracked status. It journals the approved request by local socket and
+  terminal before reserving a unique destination and using `git worktree add -b`.
+  It records a possible launch before handing the command to the UI. The UI
+  polls `worktree-status` for an independent Codex rollout with the original ID
+  as parent. The Codex command uses `--cd` and `--no-daemon` with existing fork
+  flags. After a standalone update, an OS-confirmed running binary from the same
+  installation under `$CODEX_HOME/packages/standalone/releases` (default
+  `~/.codex/packages/standalone/releases`) can satisfy the exact version
+  check. The usual launch requirements still apply. Reopening reconciles the journal with Git and the terminal inventory.
+  If the child has exited, a single saved Codex rollout matching the parent
+  ID and destination can complete the request without opening another tab.
+  The journal records the verified child ID
+  and completion. Each subsequent request claims an exclusive successor slot,
+  so earlier request IDs remain safe to replay. Review reports Git checkout
+  drift separately from agent verification. Partial resources stay available
+  for inspection.
 - pi's and omp's transcript check is the recorded session file: it exists, or the session never got
   a message. A record without one is let through.
 - Install ends by counting the running sessions `adopt` could remember (`adopt
@@ -522,62 +601,24 @@ Not checked yet: a real reboot with a Muse session open.
   `.bashrc`) is taken out when bash's is written. A file without Revive in it is never
   rewritten by install or uninstall.
 - Hooks never fail an agent: every error is swallowed and the exit code is 0.
-- Under `herdr-app check` (Herdr's `checking()`, 0.1.16 and later) the dialog draws but
-  runs nothing: no engine, no refresh, no update check. `checking` is read from the
-  `herdr` module rather than imported by name, so an older Herdr, which has no such
-  export, still loads the mod.
+- Under `herdr-app check` (Herdr's `checking()`, 0.1.16 and later), render home,
+  the snapshot list, naming and detail panels, and the worktree preview with
+  sample data. Skip the engine, refresh timer and update check. Access
+  `checking` through the `herdr` module so older versions without that
+  export can still load the mod.
+- **Reboot messages** live in a private settings file shared by the dialog and
+  shell startup. Confirm the visible text twice before broadcasting to local
+  interactive agents. Recheck each foreground process before sending.
+  The optional post-reboot prompt goes only on supported automatic resume
+  commands after a detected reboot. See [message storage, reboot detection
+  and delivery](docs/implementation.md#reboot-messages).
 
 ### Windows
 
-- The process table is `Get-CimInstance Win32_Process` (pid, parent, `CreationDate` in
-  UTC, command line), from one PowerShell call (`pwsh` if installed, else
-  `powershell`; `-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand`,
-  15 second limit). Command lines are split by `CommandLineToArgvW`'s rules
-  (`splitCommandLine`). Program names are compared without their folder, case or
-  `.exe`/`.cmd`/`.bat`/`.com`/`.ps1`, but only for a Windows path or one with such an
-  extension: a POSIX name keeps its case.
-- `pwsh`, `powershell` and `cmd` are shells. Claude Code runs its hooks through Git
-  Bash, so the walk from a hook passes `bash` twice before `claude.exe`; that is a wrapper,
-  not agent, shell, agent.
-- The folder check: the folder must exist and its ACL (`Get-Acl`) must name as owner this
-  user, Administrators (`S-1-5-32-544`) or SYSTEM (`S-1-5-18`), with no Allow rule giving
-  Everyone (`S-1-1-0`) or Anonymous Logon (`S-1-5-7`) the right to write, append, change
-  permissions or take ownership (mask `0x500C0006`, generic write and full control
-  included). Authenticated Users with Modify is not refused: Windows gives it on every folder
-  made outside the profile. That is looser than the POSIX rule (other people who sign in to
-  the machine can change such a folder's files), and the README says so. One PowerShell
-  call answers for every folder a `list` needs.
-- The shell block (`pwshBlock`) is ASCII only, so Windows PowerShell 5.1 reads it in any
-  code page, and runs in both PowerShells. It does what the zsh and bash blocks do: one
-  `hc get`, the `REVIVE_SHELL` parent check (through `Win32_Process`), then `check --shell
-  $PID --dialect pwsh`, read as UTF-8 and run with `Invoke-Expression`, inside
-  `try`/`catch` so a broken check never breaks the shell. It runs at once, not at the
-  first prompt: PowerShell has no prompt theme that holds output while it starts, and the
-  profile is the last thing before the prompt.
-- `check --dialect pwsh` prints a script block: the notes, `Set-Location -LiteralPath`
-  (a missing folder prints *not resuming … its folder is gone.* and stops), `REVIVE_RESUME`
-  set while the agent runs, then `& <agent> <flags>` and the 15-second failure mark through
-  `& node <engine> failed`. Every word is a single-quoted PowerShell string (`psQuote`), with
-  `'` and the curly quotes `‘ ’ ‚ ‛` doubled, since PowerShell takes those as quotes too.
-  Only plain words stay bare, and a word that starts with `-` only when it is a flag name
-  (`--model`, `-m`): both PowerShells pass `-m.x`, `-Dfoo.bar=1` or `-v1.2` to a native
-  program split at the `.`.
-- Copilot CLI runs an entry's `powershell` command on Windows and never its `bash` one
-  (checked with copilot 1.0.112), so install writes both there: `node '<engine>' hook --agent
-  copilot`, the engine single-quoted. The `settle` process a `user_exit` starts is spawned
-  with `windowsHide`, so no console window opens at `/exit`.
-- The dialog's **Resume** sends the PowerShell form when the terminal's shell is
-  PowerShell (`Set-Location -LiteralPath '…'; & agent …`), and **Copy command** gives it
-  on Windows.
-- A foreground pid Herdr still reports but the process table no longer has is gone:
-  Herdr can lag a second behind a killed agent.
-- Install writes the profile for the PowerShell asked (`$PROFILE.CurrentUserCurrentHost`,
-  asked of that PowerShell, since Documents may be redirected). A byte-order mark is kept
-  as it was; a new Windows PowerShell 5.1 profile with non-ASCII text gets one. `doctor`
-  reports `executionPolicy`, and install warns when it is `Restricted` or `AllSigned`.
-- pi's and omp's extension is a file with a marker comment and `export { default } from
-  "<file URL of mods/revive/pi/revive.ts>"`, so `../lib/extension.js` is still found from
-  the real path. Uninstall removes it only when its content is exactly that.
+Use PowerShell for process discovery, profile setup and native resume commands.
+Check folder ownership and ACLs before trusting a recorded path. See the
+[Windows implementation rules](docs/implementation.md#windows) for shell
+quoting, hook delivery and extension installation.
 
 OpenCode (this copy), checked by hand with opencode 2.3.2 on macOS. OpenCode 2.x runs its
 server plugins in a background service (`opencode serve --service`), outside the terminal,
@@ -639,6 +680,8 @@ The rest of this section is how upstream's check works when on.
 | `REVIVE_DEBUG=1` | The shell block says why it did or didn't resume, on stderr |
 | `REVIVE_HC` | The `hc` binary the engine and the shell block use (default: `hc` on PATH) |
 | `REVIVE_TTY` | The device the resume runs on, instead of the terminal's (for tests) |
+| `REVIVE_MESSAGES` | The reboot messages file, instead of `$XDG_STATE_HOME/herdr-revive/messages.json` (default `~/.local/state/herdr-revive/`; for tests) |
+| `REVIVE_BOOT_MS` | The machine's boot time, in ms, instead of `now - os.uptime()` (for tests) |
 | `REVIVE_SETTLE_MS` | How long Copilot CLI's `user_exit` waits before checking whether the terminal outlived it (default 1500) |
 | `REVIVE_PS` | Windows: the PowerShell the engine runs its queries with (default: `pwsh` if on PATH, else `powershell`) |
 | `REVIVE_PWSH_PROFILE`, `REVIVE_POWERSHELL_PROFILE` | Windows: the profile install writes for each PowerShell, instead of the one it names (for tests: a PowerShell finds Documents from Windows, not from `USERPROFILE`) |
@@ -653,6 +696,7 @@ own Codex integration among them) rewrite `~/.codex/hooks.json` too. Each hook h
 10 second timeout, except Codex's `SessionEnd`, which gets 3: Codex clamps it to 3 and
 warns at every start about anything longer.
 
+<<<<<<< ours
 ## Watch out
 
 - The engine runs with the person's `node`, from hooks, the shell block and the dialog; an
@@ -681,3 +725,57 @@ warns at every start about anything longer.
   back with `… --resume <id>` (OpenCode: `opencode --session <id>`) and its conversation.
 - Ending the agent normally (`/exit`) clears the labels, and a new shell starts nothing.
 - `cmd-shift-r` opens the dialog, which lists the remembered sessions.
+=======
+
+## Recovery dashboard
+
+**Recovery** opens a local inventory with status filters and counts. It polls on
+the same interval as the main dialog. **Esc** cancels a confirmation or returns
+to the main dialog. The list stays fixed during confirmation and execution.
+
+- `recovery` lists remembered records on live local terminals and verified
+  Core sessions as **Running** with only **Focus**. A running session takes precedence
+  over older failure labels. Show a different, older record on that terminal
+  under **Saved** with **Focus** and the active Codex ID. Explain that new
+  snapshots capture the active session. Busy terminals, custom environments and unverified
+  folders have an explanation and no retry button.
+- For pi and omp, check the recorded transcript path when available. For Claude
+  Code, Copilot, Droid, Cursor and Codex UUIDs, check the local store layout.
+  Other selectors are resolved by the agent. A failed inventory or directory
+  read must never authorize cleanup.
+- `recovery resume T KEY` and `recovery forget T KEY` take a fingerprint of the
+  displayed terminal and record. Recheck the action and fingerprint before
+  delivery. Resume targets the existing shell and keeps the manual flags.
+  Forget writes the session-specific marker used by `forget`.
+- Group actions operate on the confirmed rows in order and report each failure
+  separately. Skip duplicate resume requests within a batch. Require individual
+  confirmation for omp Continue and flags omitted by automatic resume.
+
+## Session snapshots
+
+The Revive dialog's **Snapshots** view is available even with an empty terminal list.
+Choose **New snapshot** to enter a name and review the current sessions.
+**Save snapshot** then captures remembered local records using the same live terminal
+inventory as `list`. A verified live Core session takes the terminal's snapshot
+slot while an older remembered session stays in Recovery. Other discovered
+sessions enter a snapshot only after **Remember**.
+The snapshot commands are separate from hooks, shell startup, Resume, and Fork.
+
+Keep the Revive header above each snapshot view. **View** opens the saved
+sessions and **Restore snapshot** reports each result on its row. **Refresh**
+(`R`) reloads the list or the open snapshot. Disable refresh during an action
+or deletion prompt and leave typing alone in the name field. Keep **Cancel**
+and **Delete** beside the selected list entry or under the fixed detail title.
+**Esc** cancels the prompt first, then returns to the list and finally to home.
+
+Store authenticated snapshots in private files. Restore only validated session
+metadata and permitted options. Before opening a terminal, recheck the session
+and its folder and reserve a ticket to prevent duplicate launches. See the
+[snapshot storage and restore protocol](docs/implementation.md#session-snapshots).
+
+### Verifying a worktree fork
+
+Enable a build only after an isolated Herdr test confirms conversation recall,
+a distinct child session, independent histories and the expected directory.
+See the [test procedure and results](docs/implementation.md#verifying-a-worktree-fork).
+>>>>>>> theirs
