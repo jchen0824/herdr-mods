@@ -29,6 +29,31 @@ Use Conventional Commits (`make hooks` enforces them locally) and the
 releases and repository administration require the user's instruction;
 implementing a feature does not imply them.
 
+### Merging your own pull request
+
+The maintainer gives standing approval to squash-merge a pull request you opened for
+a task they gave you, without asking again, when all of these hold on its current head:
+
+- The branch is up to date with `main`, and every CI job passed. GitHub does not require
+  the jobs here, so read the results yourself; a skipped or missing job is not a pass.
+- Codex reviewed that commit (comment `@codex review` after a push if it did not), and
+  every finding is fixed or answered with a reason.
+- The description shows the proof described below, and no review thread is open.
+
+Pin the merge to that head SHA, then check that CI passes on `main`. Ask first when the
+change touches `kube`'s guards (secret redaction, restart, scale), what `herdr-artifact`
+listens on or sends to a terminal, `install.sh`, workflows, a new mod folder, a
+`preview.png`, or this section. Dependabot and `chore/revive-upstream` pull requests also
+need the user's instruction. If the user says to wait or wants to review, that wins.
+
+### Proof before "done"
+
+Say a change is done only after you ran it and saw the result. Name the command and its
+result, and link the passing CI run for the current head. For anything a user sees, add a
+screenshot from the running app, or a recording when it moves, with made-up data only.
+`herdr-app check` and passing tests do not prove a UI change. If you cannot open the app,
+say the change is unverified and do not merge it under the rule above.
+
 ## Commands
 
 ```sh
